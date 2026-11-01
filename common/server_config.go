@@ -6,13 +6,15 @@ import (
 	"log"
 	"net/smtp"
 	"os"
+	"path/filepath"
 	"reflect"
 	yaml "sigs.k8s.io/yaml/goyaml.v2"
 )
 
 type YetisConfig struct {
-	Logdir   string
-	Alerting Alerting
+	pathToConfig string
+	Logdir       string
+	Alerting     Alerting
 }
 
 func (yc YetisConfig) WithDefaults() YetisConfig {
@@ -20,6 +22,14 @@ func (yc YetisConfig) WithDefaults() YetisConfig {
 		yc.Logdir = "/tmp"
 	}
 	return yc
+}
+
+func (yc YetisConfig) PathToConfig() string {
+	return yc.pathToConfig
+}
+
+func (yc YetisConfig) LogFilePath() string {
+	return filepath.Join(yc.Logdir, "yetis.log")
 }
 
 type Alerting struct {
@@ -74,7 +84,9 @@ func ReadServerConfig(path string) YetisConfig {
 	if err != nil {
 		log.Fatalf("Couldn't open server config: %s", err)
 	}
-	return readServerConfig(f).WithDefaults()
+	res := readServerConfig(f).WithDefaults()
+	res.pathToConfig = path
+	return res
 }
 
 func readServerConfig(f io.Reader) YetisConfig {

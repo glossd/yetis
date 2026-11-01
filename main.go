@@ -54,7 +54,7 @@ func main() {
 			log.Fatalf("Unable to get current user: %s\n", err)
 		}
 		if currentUser.Username != "root" {
-			log.Println("Warning: not running as root, Yetis won't be to create a proxy")
+			log.Println("Warning: not running as root, Yetis won't be able to create proxies")
 		}
 		if len(args) == 2 {
 			client.StartBackground("")

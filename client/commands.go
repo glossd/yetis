@@ -8,9 +8,7 @@ import (
 	"github.com/glossd/yetis/common/unix"
 	"github.com/glossd/yetis/server"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"sigs.k8s.io/yaml"
 	"syscall"
 	"text/tabwriter"
@@ -43,26 +41,29 @@ func StartBackground(pathToConfig string) {
 		fmt.Println("yetis is not installed")
 	}
 
-	c := common.YetisConfig{}.WithDefaults()
+	conf := common.YetisConfig{}.WithDefaults()
 	if pathToConfig != "" {
-		c = common.ReadServerConfig(pathToConfig)
+		conf = common.ReadServerConfig(pathToConfig)
 	}
 
-	logFilePath := filepath.Join(c.Logdir, "yetis.log")
-	file, err := os.OpenFile(logFilePath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0750)
-	if err != nil {
-		fmt.Println("Failed to open log file at", logFilePath, err)
+	type startYetis = func(common.YetisConfig) error
+
+	var startFunc startYetis
+	if isSystemdAvailable() {
+		startFunc = startInBackgroundWithSystemD
+	} else {
+		startFunc = startInBackgroundWithNohup
 	}
-	cmd := exec.Command("nohup", "yetis", "run", "-f", pathToConfig)
-	cmd.Stdout = file
-	cmd.Stderr = file
-	err = cmd.Start()
+	err := startFunc(conf)
 	if err != nil {
 		fmt.Println("Failed to start Yetis:", err)
+		os.Exit(1)
 	}
+
+	fmt.Println("Checking if Yetis is running...")
 	time.Sleep(15 * time.Millisecond)
 	if !common.IsPortOpenRetry(server.YetisServerPort, 10*time.Millisecond, 20) {
-		fmt.Println("Yetis hasn't started, check the log at", logFilePath)
+		fmt.Println("Yetis hasn't started yet, check the log at", conf.LogFilePath())
 	}
 	fmt.Println("Yetis started successfully")
 }
@@ -227,6 +228,7 @@ func IsServerRunning() bool {
 }
 
 func ShutdownServer(timeout time.Duration) {
+	// todo shutdown systemd if systemdServiceExists() {}
 	pid, err := unix.GetPidByPort(server.YetisServerPort)
 	if err != nil {
 		fmt.Println("Couldn't get Yetis pid:", err)

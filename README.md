@@ -7,6 +7,8 @@
 ### Use Case
 You can't have Docker on your VPS but still want Kubernetes features.
 
+todo preCmd should print the command which could take forever, should it be executed on restart?
+
 ## Features of Yetis
 1. Simple declarative configuration.
 2. Self-healing. Automatically restarts failed processes. Kills and recreates unresponsive processes.
