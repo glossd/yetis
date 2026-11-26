@@ -285,3 +285,35 @@ func MkDirIfNotExists(path string) error {
 	}
 	return err
 }
+
+func GetProcessCommand(pid int) (string, error) {
+	// -ww unlimited width output
+	cmd := exec.Command("ps", "-ww", "-p", strconv.Itoa(pid), "-o", "args=")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("ps failed (process may not exist): %w", err)
+	}
+
+	return strings.TrimSpace(string(out)), nil
+}
+
+// linux only
+//func GetProcessCommand(pid int) (string, error) {
+//	path := fmt.Sprintf("/proc/%d/cmdline", pid)
+//	data, err := os.ReadFile(path)
+//	if err != nil {
+//		return "", err
+//	}
+//
+//	// Kernel processes or zombies often have an empty cmdline
+//	if len(data) == 0 {
+//		return "", nil
+//	}
+//
+//	// Trim trailing null byte and split arguments by null byte
+//	data = bytes.TrimRight(data, "\x00")
+//	args := strings.Split(string(data), "\x00")
+//	fullCmd := strings.Join(args, " ")
+//
+//	return fullCmd, nil
+//}

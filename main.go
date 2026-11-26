@@ -70,6 +70,18 @@ func main() {
 			fmt.Println("second argument should be the timeout in seconds")
 		}
 		client.ShutdownServer(time.Duration(seconds) * time.Second)
+	case "upgrade":
+		if len(args) == 2 {
+			client.Upgrade("")
+			return
+		}
+
+		if len(args) != 4 || args[2] != "-v" {
+			printFlags("start", Flag{Def: "-v VERSION", Des: "version of yetis to upgrade to, e.g. v0.4.4"})
+			return
+		}
+
+		client.Upgrade(args[3])
 	case "get": // deprecated.
 		fallthrough
 	case "list": // is back in business

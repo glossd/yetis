@@ -154,7 +154,7 @@ func setDeployment(name string, apply func(d deployment) deployment) error {
 	return err
 }
 
-func getDeployment(name string) (deployment, bool) {
+func getDeploymentByExactName(name string) (deployment, bool) {
 	var d deployment
 	err := db.View(func(tx *buntdb.Tx) error {
 		data, err := tx.Get(depkey(name))
@@ -170,9 +170,9 @@ func getDeployment(name string) (deployment, bool) {
 	return d, err == nil
 }
 
-func getDeploymentByRootName(rootName string) (deployment, int) {
+func getDeploymentByRootNameWithCount(rootName string) (deployment, int) {
 	var dep deployment
-	dep, found := getDeployment(rootName)
+	dep, found := getDeploymentByExactName(rootName)
 	if found {
 		return dep, 1
 	}
@@ -190,6 +190,24 @@ func getDeploymentByRootName(rootName string) (deployment, int) {
 		log.Printf("Failed to get deployment by root name from buntdb: %v", err)
 	}
 	return dep, foundCount
+}
+
+// During restarts with RollingUpdate, the name changes to add a number to the deployment.
+// This function ignores that number.
+func getDeploymentByRootName(name string) (deployment, error) {
+	dep, count := getDeploymentByRootNameWithCount(name)
+	if count == 0 {
+		return dep, fmt.Errorf("name '%s' doesn't exist", name)
+	}
+	if count > 1 {
+		var ok bool
+		dep, ok = getDeploymentByExactName(name)
+		if !ok {
+			return dep, fmt.Errorf("found multiple deployments of '%s', none matched exactly the provided name", name)
+		}
+		return dep, nil
+	}
+	return dep, nil
 }
 
 func getDeploymentStatus(name string) (ProcessStatus, bool) {

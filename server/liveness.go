@@ -99,7 +99,7 @@ const (
 )
 
 func heartbeat(deploymentName string, restartsLimit int) heartbeatResult {
-	dep, ok := getDeployment(deploymentName)
+	dep, ok := getDeploymentByExactName(deploymentName)
 	if !ok {
 		// release go routine for GC
 		return dead
@@ -125,7 +125,7 @@ func heartbeat(deploymentName string, restartsLimit int) heartbeatResult {
 	thresholdMap.Store(dep.Spec.Name, tsh)
 
 	if tsh.FailureCount >= dep.Spec.LivenessProbe.FailureThreshold {
-		p, ok := getDeployment(dep.Spec.Name)
+		p, ok := getDeploymentByExactName(dep.Spec.Name)
 		oldSpec := p.Spec
 		if !ok {
 			log.Printf("Deployment '%s' reached failure threshold, but it doesn't exist\n", oldSpec.Name)

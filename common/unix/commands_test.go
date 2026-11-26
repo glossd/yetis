@@ -145,3 +145,20 @@ func TestIsExecutable(t *testing.T) {
 	assert(t, IsExecutable("../../build/yetis"), true)
 	assert(t, IsExecutable("./cat.txt"), false)
 }
+
+func TestGetProcessCommand(t *testing.T) {
+	cmd := exec.Command("sleep", "0.1")
+	err := cmd.Start()
+	if err != nil {
+		t.Fatalf("error launching process: %s", err)
+	}
+
+	command, err := GetProcessCommand(cmd.Process.Pid)
+	if err != nil {
+		t.Fatalf("error getting process command: %s", err)
+	}
+
+	if command != "sleep 0.1" {
+		t.Fatalf("process command should be sleep 0.1")
+	}
+}

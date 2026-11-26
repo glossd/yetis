@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
@@ -23,12 +22,14 @@ import (
 const YetisServerPort = 34711
 
 var serverConfig = common.YetisConfig{}.WithDefaults()
+var serverConfigPath = ""
 
 func Run(configPath string) {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds) // adds time to the log
 
 	if configPath != "" {
 		serverConfig = common.ReadServerConfig(configPath)
+		serverConfigPath = configPath
 	}
 
 	var yetisDbFile string
@@ -38,17 +39,17 @@ func Run(configPath string) {
 		}
 
 		yetisDbFile = filepath.Join(serverConfig.Dbdir, common.YetisDbFileName)
-
-		// Clearing the database on restart.
-		// todo reconcile PIDs when the persistence is actually used.
-		err := os.Remove(yetisDbFile)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Fatalf("Preventing possible data corruption: failed to remove file %s: %s", yetisDbFile, err)
-		}
 	}
 
 	closeDB := initDB(yetisDbFile)
 	defer closeDB()
+
+	if yetisDbFile != "" {
+		err := reconcileDB()
+		if err != nil {
+			log.Fatalf("Failed to reconcile DB: %s\n", err)
+		}
+	}
 
 	mux := http.NewServeMux()
 
@@ -58,6 +59,7 @@ func Run(configPath string) {
 		},
 	})
 	mux.HandleFunc("GET /info", fetch.ToHandlerFunc(Info))
+	mux.HandleFunc("GET /config", fetch.ToHandlerFunc(Config))
 
 	mux.HandleFunc("GET /deployments", fetch.ToHandlerFuncEmptyIn(ListDeployment))
 	mux.HandleFunc("GET /deployments/{name}", fetch.ToHandlerFunc(GetDeployment))
@@ -86,12 +88,16 @@ func runWithGracefulShutDown(r *http.ServeMux) {
 	}()
 
 	// kill (no param) default send syscall.SIGTERM
-	// kill -2 is syscall.SIGINT
-	// kill -9 is syscall.SIGKILL but can't be catch, so don't need add it
+	// kill -2 syscall.SIGINT shuts down only the server
+	// kill -15 syscall.SIGTERM shuts down the server and all the deployments
+	// kill -9 syscall.SIGKILL can't be caught, so don't need to add it
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	sig := <-quit
 	log.Printf("Shutting down Yetis server %s...\n", common.YetisVersion)
-	deleteDeploymentsGracefully()
+
+	if sig == syscall.SIGTERM {
+		deleteDeploymentsGracefully()
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -143,5 +149,17 @@ func Info(_ fetch.Empty) (*InfoResponse, error) {
 	return &InfoResponse{
 		Version:             common.YetisVersion,
 		NumberOfDeployments: deploymentsNum(),
+	}, nil
+}
+
+type ConfigResponse struct {
+	ConfigPath string
+	common.YetisConfig
+}
+
+func Config(_ fetch.Empty) (*ConfigResponse, error) {
+	return &ConfigResponse{
+		ConfigPath:  serverConfigPath,
+		YetisConfig: serverConfig,
 	}, nil
 }

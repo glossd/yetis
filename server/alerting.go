@@ -16,7 +16,7 @@ import (
 var alertStore = common.Map[string, bool]{}
 
 func AlertFail(name string) error {
-	d, ok := getDeployment(name)
+	d, ok := getDeploymentByExactName(name)
 	if !ok {
 		err := fmt.Errorf("deployment %s not found", name)
 		log.Printf("AlertFail skipped: deployment %s not found\n", name)
@@ -47,7 +47,7 @@ func AlertRecovery(name string) error {
 		log.Printf("AlertRecovery skipped: %s\n", err)
 		return err
 	}
-	d, ok := getDeployment(name)
+	d, ok := getDeploymentByExactName(name)
 	if !ok {
 		err := fmt.Errorf("deployment %s not found", name)
 		log.Printf("AlertRecovery skipped: %s\n", err)
