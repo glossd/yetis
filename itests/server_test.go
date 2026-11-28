@@ -8,7 +8,10 @@ import (
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/common/unix"
 	"github.com/glossd/yetis/server"
+	"github.com/google/go-cmp/cmp"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -169,4 +172,102 @@ func TestDeleteAllDeploymentChildProcesses(t *testing.T) {
 	if !common.IsPortCloseRetry(27001, 20*time.Millisecond, 5) {
 		t.Errorf("subprocess should be dead")
 	}
+}
+
+func TestReconcileDB(t *testing.T) {
+
+	t.Run("yetis reconciles the deployment", func(t *testing.T) {
+		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
+		go server.Run(configPath)
+		t.Cleanup(server.Stop)
+		t.Cleanup(func() {
+			err := os.Remove(filepath.Join(".", common.YetisDbFileName))
+			if err != nil {
+				t.Error(err)
+			}
+		})
+		waitForServerToStart(t)
+		errs := client.Apply(pwd(t) + "/specs/nc.yaml")
+		if len(errs) != 0 {
+			t.Fatalf("apply errors: %v", errs)
+		}
+
+		checkDeploymentRunning(t, "hello")
+		dep, err := client.GetDeployment("hello")
+		assert(t, err, nil)
+
+		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+			t.Fatal("nc isn't running")
+		}
+
+		server.StopServerOnly()
+
+		if !common.IsPortCloseRetry(server.YetisServerPort, 10*time.Millisecond, 200) {
+			t.Fatal("yetis server hasn't stopped")
+		}
+
+		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+			t.Fatal("nc isn't running after yetis is killed")
+		}
+
+		go server.Run(configPath)
+		waitForServerToStart(t)
+
+		checkDeploymentRunning(t, "hello")
+
+		dep2, err := client.GetDeployment("hello")
+		assert(t, err, nil)
+
+		if diff := cmp.Diff(dep, dep2); diff != "" {
+			t.Errorf("deployment mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("yetis deletes dead deployment from db", func(t *testing.T) {
+		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
+		go server.Run(configPath)
+		t.Cleanup(server.Stop)
+		t.Cleanup(func() {
+			err := os.Remove(filepath.Join(".", common.YetisDbFileName))
+			if err != nil {
+				t.Error(err)
+			}
+		})
+		waitForServerToStart(t)
+		errs := client.Apply(pwd(t) + "/specs/nc.yaml")
+		if len(errs) != 0 {
+			t.Fatalf("apply errors: %v", errs)
+		}
+
+		checkDeploymentRunning(t, "hello")
+		dep, err := client.GetDeployment("hello")
+		assert(t, err, nil)
+
+		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+			t.Fatal("nc isn't running")
+		}
+
+		server.StopServerOnly()
+
+		if !common.IsPortCloseRetry(server.YetisServerPort, 10*time.Millisecond, 200) {
+			t.Fatal("yetis server hasn't stopped")
+		}
+
+		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+			t.Fatal("nc isn't running after yetis is killed")
+		}
+
+		proc, err := os.FindProcess(dep.Pid)
+		assert(t, err, nil)
+
+		err = proc.Kill()
+		assert(t, err, nil)
+
+		go server.Run(configPath)
+		waitForServerToStart(t)
+
+		deps, err := fetch.Get[[]server.DeploymentInfo]("/deployments")
+		assert(t, err, nil)
+		assert(t, len(deps), 0)
+	})
 }

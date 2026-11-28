@@ -114,6 +114,11 @@ func Stop() {
 	<-finished
 }
 
+func StopServerOnly() {
+	quit <- syscall.SIGINT
+	<-finished
+}
+
 func deleteDeploymentsGracefully() {
 	deployments, err := getAllDeployments()
 	if err != nil {
