@@ -26,7 +26,7 @@ jobs:
           go-version: '1.23'
 
       - name: Run Go tests
-        run: make test_basic
+        run: TEST_UPGRADE=true go test ./...
 
   tests_with_root:
     runs-on: ubuntu-latest

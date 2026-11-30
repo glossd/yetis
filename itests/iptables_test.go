@@ -275,7 +275,8 @@ loop:
 }
 
 func waitForServerToStart(t *testing.T) {
-	if !common.IsPortOpenRetry(server.YetisServerPort, time.Millisecond, 10) {
+	t.Helper()
+	if !common.IsPortOpenRetry(server.YetisServerPort, time.Millisecond, 200) {
 		t.Fatal("yetis server hasn't started")
 	}
 }

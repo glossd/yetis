@@ -1,3 +1,3 @@
 package common
 
-const YetisVersion = "v0.4.4"
+const YetisVersion = "v0.5.0"
