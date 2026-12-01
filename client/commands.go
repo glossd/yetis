@@ -109,7 +109,7 @@ func Info() {
 }
 
 func GetDeployments() {
-	versionsWarning()
+	serverClientVersionsWarning()
 	printDeploymentTable()
 }
 
@@ -165,7 +165,7 @@ func preventSignalInterrupt() {
 }
 
 func DescribeDeployment(name string) {
-	versionsWarning()
+	serverClientVersionsWarning()
 	r, err := GetDeployment(name)
 	if err != nil {
 		fmt.Println(err)
@@ -190,7 +190,7 @@ func GetDeployment(name string) (server.DeploymentFullInfo, error) {
 }
 
 func DeleteDeployment(name string) error {
-	versionsWarning()
+	serverClientVersionsWarning()
 	_, err := fetch.Delete[fetch.Empty]("/deployments/" + name)
 	if err != nil {
 		fmt.Println(err)
@@ -201,7 +201,7 @@ func DeleteDeployment(name string) error {
 }
 
 func Apply(path string) []error {
-	versionsWarning()
+	serverClientVersionsWarning()
 	configs, err := common.ReadConfigs(path)
 	if err != nil {
 		fmt.Println(err)
@@ -311,12 +311,17 @@ loop:
 	return nil
 }
 
-func Upgrade(version string) {
+func Upgrade(version string) error {
+	serverClientVersionsWarning()
+
 	if version == "" {
 		version = "latest"
 	}
-	if TestType == "upgrade" {
-		validateUpgradeVersion(version)
+	if TestType != "upgrade" {
+		err := validateUpgradeVersion(version)
+		if err != nil {
+			return err
+		}
 	}
 
 	exePath, err := os.Executable()
@@ -353,7 +358,7 @@ func Upgrade(version string) {
 		}
 	}()
 
-	url := fmt.Sprintf("https://github.com/glossd/yetis/releases/download/%s/yetis")
+	url := fmt.Sprintf("https://github.com/glossd/yetis/releases/download/%s/yetis", version)
 	if version == "latest" {
 		url = "https://github.com/glossd/yetis/releases/latest/download/yetis"
 	}
@@ -381,6 +386,7 @@ func Upgrade(version string) {
 
 	StartBackground(res.ConfigPath, true)
 	successfullyStarted = true
+	return nil
 }
 
 func downloadBinaryTo(url string, realPath string) {
@@ -405,11 +411,11 @@ func downloadBinaryTo(url string, realPath string) {
 	}
 }
 
-func validateUpgradeVersion(version string) {
+func validateUpgradeVersion(version string) error {
 	// validate input
 	serverInfo, err := fetch.Get[server.InfoResponse]("/info")
 	if err != nil {
-		log.Fatalf("failed to fetch yetis server version: %v", err)
+		return fmt.Errorf("failed to fetch yetis server version: %v", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -417,25 +423,25 @@ func validateUpgradeVersion(version string) {
 	latestVersion, err := common.FetchLatestVersion(ctx)
 	if err != nil {
 		log.Printf("Could not find yetis latest version: %v", err)
-	}
-	if latestVersion == serverInfo.Version {
-		log.Printf("Yetis server is already at latest version: %s\n", serverInfo.Version)
-		return
+	} else {
+		if latestVersion == serverInfo.Version {
+			return fmt.Errorf("Yetis server is already at latest version: %s\n", serverInfo.Version)
+		}
 	}
 
 	if version != "latest" {
 		compare, err := common.CompareVersion(version, serverInfo.Version)
 		if err != nil {
-			log.Fatalf("Failed to compare yetis server version: %v", err)
+			return fmt.Errorf("Failed to compare yetis server version: %v", err)
 		}
 		if compare <= 0 {
-			log.Fatalf("The target version %s is not greater than the server version %s", version, serverInfo.Version)
+			return fmt.Errorf("The target version %s is not greater than the server version %s", version, serverInfo.Version)
 		}
 	}
-	return
+	return nil
 }
 
-func versionsWarning() {
+func serverClientVersionsWarning() {
 	get, err := fetch.Get[server.InfoResponse]("/info")
 	if err == nil {
 		if get.Version != common.YetisVersion {

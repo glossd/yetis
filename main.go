@@ -5,6 +5,7 @@ import (
 	"github.com/glossd/yetis/client"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/server"
+	"log"
 	"os"
 	"strconv"
 	"time"
@@ -85,7 +86,10 @@ func main() {
 		client.ShutdownServer(time.Duration(seconds) * time.Second)
 	case "upgrade":
 		if len(args) == 2 {
-			client.Upgrade("")
+			err := client.Upgrade("")
+			if err != nil {
+				log.Println(err)
+			}
 			return
 		}
 
@@ -94,7 +98,10 @@ func main() {
 			return
 		}
 
-		client.Upgrade(args[3])
+		err := client.Upgrade(args[3])
+		if err != nil {
+			log.Println(err)
+		}
 	case "get": // deprecated.
 		fallthrough
 	case "list": // is back in business
@@ -181,6 +188,7 @@ func printHelp() {
 Server Commands:
 	start [-f FILENAME]     start Yetis server
 	shutdown                terminate Yetis server
+	upgrade [VERSION]       upgrade Yetis server keeping the deployments running. VERSION defaults to latest.
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.

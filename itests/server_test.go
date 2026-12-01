@@ -175,8 +175,8 @@ func TestDeleteAllDeploymentChildProcesses(t *testing.T) {
 }
 
 func TestReconcileDB(t *testing.T) {
-
 	t.Run("yetis reconciles the deployment", func(t *testing.T) {
+		unix.KillByPort(27000, true)
 		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
 		go server.Run(configPath)
 		t.Cleanup(server.Stop)
@@ -224,6 +224,7 @@ func TestReconcileDB(t *testing.T) {
 	})
 
 	t.Run("yetis deletes dead deployment from db", func(t *testing.T) {
+		unix.KillByPort(27000, true)
 		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
 		go server.Run(configPath)
 		t.Cleanup(server.Stop)

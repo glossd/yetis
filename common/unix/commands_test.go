@@ -63,6 +63,7 @@ func TestKill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to terminated the process: %s", err)
 	}
+	time.Sleep(time.Millisecond)
 	if IsProcessAlive(pid) {
 		t.Fatal("should've been killed")
 	}
