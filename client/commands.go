@@ -266,9 +266,12 @@ func ShutdownServer(timeout time.Duration) {
 
 func stopYetis(timeout time.Duration, sig os.Signal, shouldKill bool) error {
 	fmt.Println("Shutting down yetis server...")
+	if !IsServerRunning() {
+		log.Fatalf("Could not stop Yetis server, server is not running.")
+	}
 	pid, err := unix.GetPidByPort(server.YetisServerPort)
 	if err != nil {
-		log.Fatalf("Couldn't get Yetis pid: %s", err)
+		log.Fatalf("Could not stop Yetis server, failed to get Yetis pid: %s", err)
 	}
 
 	process, err := os.FindProcess(pid)

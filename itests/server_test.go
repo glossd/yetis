@@ -125,8 +125,11 @@ func TestShutdown_DeleteDeployments(t *testing.T) {
 	if cmd.Start() != nil {
 		t.Fatal("failed to start Yetis")
 	}
+	var isServerStopped bool
 	t.Cleanup(func() {
-		client.ShutdownServer(time.Second)
+		if !isServerStopped {
+			client.ShutdownServer(time.Second)
+		}
 	})
 
 	if !common.IsPortOpenRetry(server.YetisServerPort, 50*time.Millisecond, 30) {
@@ -141,6 +144,7 @@ func TestShutdown_DeleteDeployments(t *testing.T) {
 		t.Fatal("main haven't started")
 	}
 	client.ShutdownServer(time.Second)
+	isServerStopped = true
 	if !common.IsPortCloseRetry(27000, 50*time.Millisecond, 10) {
 		t.Fatal("main should've stopped")
 	}
