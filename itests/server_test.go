@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+const ncPort = 27000
+
 // noticed ci fail
 //
 //	server_test.go:40: should have restarted: expected Pending status, got Terminating, restarts 0
@@ -124,7 +126,7 @@ func TestShutdown_DeleteDeployments(t *testing.T) {
 		t.Fatal("failed to start Yetis")
 	}
 	t.Cleanup(func() {
-		cmd.Process.Kill()
+		client.ShutdownServer(time.Second)
 	})
 
 	if !common.IsPortOpenRetry(server.YetisServerPort, 50*time.Millisecond, 30) {
@@ -176,7 +178,9 @@ func TestDeleteAllDeploymentChildProcesses(t *testing.T) {
 
 func TestReconcileDB(t *testing.T) {
 	t.Run("yetis reconciles the deployment", func(t *testing.T) {
-		unix.KillByPort(27000, true)
+		unix.KillByPort(ncPort, true)
+		unix.KillByPort(server.YetisServerPort, true)
+
 		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
 		go server.Run(configPath)
 		t.Cleanup(server.Stop)
@@ -196,7 +200,7 @@ func TestReconcileDB(t *testing.T) {
 		dep, err := client.GetDeployment("hello")
 		assert(t, err, nil)
 
-		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+		if !common.IsPortOpenRetry(ncPort, 5*time.Millisecond, 20) {
 			t.Fatal("nc isn't running")
 		}
 
@@ -206,7 +210,7 @@ func TestReconcileDB(t *testing.T) {
 			t.Fatal("yetis server hasn't stopped")
 		}
 
-		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+		if !common.IsPortOpenRetry(ncPort, 5*time.Millisecond, 20) {
 			t.Fatal("nc isn't running after yetis is killed")
 		}
 
@@ -224,7 +228,7 @@ func TestReconcileDB(t *testing.T) {
 	})
 
 	t.Run("yetis deletes dead deployment from db", func(t *testing.T) {
-		unix.KillByPort(27000, true)
+		unix.KillByPort(ncPort, true)
 		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
 		go server.Run(configPath)
 		t.Cleanup(server.Stop)
@@ -244,7 +248,7 @@ func TestReconcileDB(t *testing.T) {
 		dep, err := client.GetDeployment("hello")
 		assert(t, err, nil)
 
-		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+		if !common.IsPortOpenRetry(ncPort, 5*time.Millisecond, 20) {
 			t.Fatal("nc isn't running")
 		}
 
@@ -254,7 +258,7 @@ func TestReconcileDB(t *testing.T) {
 			t.Fatal("yetis server hasn't stopped")
 		}
 
-		if !common.IsPortOpenRetry(27000, 5*time.Millisecond, 20) {
+		if !common.IsPortOpenRetry(ncPort, 5*time.Millisecond, 20) {
 			t.Fatal("nc isn't running after yetis is killed")
 		}
 
