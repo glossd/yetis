@@ -232,9 +232,11 @@ func pwd(t *testing.T) string {
 func checkDeploymentRunning(t *testing.T, name string) {
 	t.Helper()
 	forTimeout(t, 5*time.Second, func() bool {
+		t.Helper()
 		dep, err := client.GetDeployment(name)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("could not get deployment %s: %s", name, err)
+			return false
 		}
 		if dep.Status == server.Running.String() {
 			return false
@@ -248,7 +250,8 @@ func checkDeploymentRestarted(t *testing.T, name string) {
 	forTimeout(t, 5*time.Second, func() bool {
 		dep, err := client.GetDeployment(name)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("could not get deployment %s: %s", name, err)
+			return false
 		}
 		if dep.Restarts > 0 {
 			return false
@@ -259,12 +262,12 @@ func checkDeploymentRestarted(t *testing.T, name string) {
 
 // return false to break the loop.
 func forTimeout(t *testing.T, timeout time.Duration, apply func() bool) {
+	t.Helper()
 	ch := time.After(timeout)
 loop:
 	for {
 		select {
 		case <-ch:
-			t.Helper()
 			t.Fatal("forTimeout timeout")
 		default:
 			if !apply() {

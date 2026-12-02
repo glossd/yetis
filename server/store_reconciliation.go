@@ -5,6 +5,7 @@ import (
 	"github.com/glossd/yetis/common/unix"
 	"log"
 	"os"
+	"strings"
 	"syscall"
 )
 
@@ -45,8 +46,9 @@ func verifyProcessHasTheSameCommand(d deployment) error {
 	if err != nil {
 		return fmt.Errorf("failed to get process command line for deployment %s: %v", d.Spec.Name, err)
 	}
-	if cmdLine != d.Spec.Cmd {
-		return fmt.Errorf("deployment %s command %s does not match the one of the pid %d with command %s", d.Spec.Name, d.Spec.Cmd, d.Pid, cmdLine)
+	// some os adds prefix e.g. /run/rosetta/rosetta
+	if !strings.Contains(cmdLine, d.Spec.Cmd) {
+		return fmt.Errorf("deployment %s command %s does not contain the one of the pid %d with command %s", d.Spec.Name, d.Spec.Cmd, d.Pid, cmdLine)
 	}
 	return nil
 }
