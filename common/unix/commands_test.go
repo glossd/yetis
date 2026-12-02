@@ -160,7 +160,7 @@ func TestGetProcessCommand(t *testing.T) {
 		t.Fatalf("error getting process command: %s", err)
 	}
 
-	if strings.Contains(command, "sleep 0.1") {
+	if !strings.Contains(command, "sleep 0.1") {
 		t.Fatalf("process command should contain sleep 0.1, got %s", command)
 	}
 }
