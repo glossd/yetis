@@ -68,11 +68,18 @@ func highestTag(tags []string) string {
 	if len(tags) == 0 {
 		return ""
 	}
-	best := tags[0]
+	var best string
 	for _, tag := range tags[1:] {
+		if best == "" {
+			_, err := parse(tag)
+			if err == nil {
+				best = tag
+			} else {
+				continue
+			}
+		}
 		res, err := CompareVersion(tag, best)
 		if err != nil {
-
 			continue
 		}
 		if res > 0 {

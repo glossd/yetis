@@ -72,7 +72,10 @@ func main() {
 			}
 		}
 
-		client.StartBackground(path, yes)
+		err := client.StartBackground(path, yes)
+		if err != nil {
+			log.Fatalf("Yetis start failed: %v", err)
+		}
 	case "shutdown":
 		if len(args) == 2 {
 			client.ShutdownServer(5 * time.Minute)
@@ -88,7 +91,7 @@ func main() {
 		if len(args) == 2 {
 			err := client.Upgrade("")
 			if err != nil {
-				log.Println(err)
+				log.Fatalf("Upgrade failed: %s", err)
 			}
 			return
 		}
@@ -100,7 +103,7 @@ func main() {
 
 		err := client.Upgrade(args[3])
 		if err != nil {
-			log.Println(err)
+			log.Fatalf("Upgrade failed: %s", err)
 		}
 	case "get": // deprecated.
 		fallthrough
@@ -188,7 +191,7 @@ func printHelp() {
 Server Commands:
 	start [-f FILENAME]     start Yetis server
 	shutdown                terminate Yetis server
-	upgrade [VERSION]       upgrade Yetis server keeping the deployments running. VERSION defaults to latest.
+	upgrade [-v VERSION]    upgrade Yetis server keeping the deployments running. VERSION defaults to latest.
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.

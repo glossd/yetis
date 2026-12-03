@@ -25,6 +25,7 @@ func reconcileDB() error {
 				return fmt.Errorf("failed to reconcile, delete deployment %s failed: %v\n", d.Spec.Name, deleteErr)
 			} else {
 				log.Printf("DB reconciliation: deployment %s is not running (deleted from internal db): %s\n", d.Spec.Name, err)
+				continue
 			}
 		}
 
@@ -37,6 +38,7 @@ func reconcileDB() error {
 				log.Printf("DB reconciliation: deployment %s has a different command (deleted from internal db): %s\n", d.Spec.Name, err)
 			}
 		}
+		// todo pid could be reused, and the new process could contain the same command, add e.g. linux's starttime
 	}
 	return nil
 }
@@ -47,7 +49,11 @@ func verifyProcessHasTheSameCommand(d deployment) error {
 		return fmt.Errorf("failed to get process command line for deployment %s: %v", d.Spec.Name, err)
 	}
 	// some os adds prefix e.g. /run/rosetta/rosetta
-	if !strings.Contains(cmdLine, d.Spec.Cmd) {
+	// some could trim or remove a space
+	normalize := func(s string) string {
+		return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), " ", ""))
+	}
+	if !strings.Contains(normalize(cmdLine), normalize(d.Spec.Cmd)) {
 		return fmt.Errorf("deployment %s command %s does not contain the one of the pid %d with command %s", d.Spec.Name, d.Spec.Cmd, d.Pid, cmdLine)
 	}
 	return nil

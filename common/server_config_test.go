@@ -22,7 +22,8 @@ alerting:
     password: authPass
 `
 
-	res := readServerConfig(bytes.NewBufferString(in))
+	res, err := readServerConfig(bytes.NewBufferString(in))
+	assert(t, err, nil)
 	if res.Logdir != "/tmp" || res.Dbdir != "/tmp" ||
 		res.Deployment.Username != "appuser" ||
 		res.Alerting.Mail.Host != "smtp.host.com" || len(res.Alerting.Mail.To) != 1 {
@@ -34,8 +35,9 @@ alerting:
 func TestSendEmail(t *testing.T) {
 	t.SkipNow()
 
-	c := ReadServerConfig("../tmp/yetis.yml")
+	c, err := ReadServerConfig("../tmp/yetis.yml")
+	assert(t, err, nil)
 	assert(t, c.Alerting.Mail.Validate(), nil)
-	err := c.Alerting.Mail.Send("Hello Test", "This came from TestSendEmail")
+	err = c.Alerting.Mail.Send("Hello Test", "This came from TestSendEmail")
 	assert(t, err, nil)
 }

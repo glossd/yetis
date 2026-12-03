@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/glossd/yetis/common/unix"
 	"net"
 	"os"
+	"os/exec"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -86,4 +90,56 @@ func MustGetFreePort() int {
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 	return port
+}
+
+func GetPidByPort(port int) (int, error) {
+	cmd := exec.Command("lsof", "-i", fmt.Sprintf(":%d", port), "-sTCP:LISTEN", "-t")
+	output, err := cmd.Output()
+	if err != nil {
+		if err.Error() == "exit status 1" {
+			return 0, fmt.Errorf("port %d is closed", port)
+		}
+		return 0, fmt.Errorf("searching for port %d: %s", port, err)
+	}
+	if len(output) == 0 {
+		return 0, fmt.Errorf("port %d is closed", port)
+	}
+
+	pids := strings.Split(string(output), "\n")
+	var filtered []string
+	for _, p := range pids {
+		if strings.TrimSpace(p) != "" {
+			filtered = append(filtered, p)
+		}
+	}
+	pids = filtered
+	if len(pids) > 1 {
+		fmt.Println("Warning: GetPidByPort has more than one pid, count=", len(pids))
+	}
+	pid, err := strconv.Atoi(pids[0])
+	if err != nil {
+		panic("failed to convert string pid to int, pid=" + pids[0] + "," + err.Error())
+	}
+	return pid, nil
+}
+
+func KillByPort(port int, wait bool) error {
+	pid, err := GetPidByPort(port)
+	if err != nil {
+		return err
+	}
+	if !wait {
+		return unix.Kill(pid)
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	err = proc.Kill()
+	if err != nil {
+		return err
+	}
+	proc.Wait()
+
+	return nil
 }

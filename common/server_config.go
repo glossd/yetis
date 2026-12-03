@@ -3,7 +3,6 @@ package common
 import (
 	"fmt"
 	"io"
-	"log"
 	"net/smtp"
 	"os"
 	"reflect"
@@ -89,29 +88,35 @@ func (m Mail) Send(title, description string) error {
 	return smtp.SendMail(address, smtpAuth, m.From, m.To, []byte(msg))
 }
 
-func ReadServerConfig(path string) YetisConfig {
+func ReadServerConfig(path string) (YetisConfig, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		log.Fatalf("Couldn't open server config: %s", err)
+		return YetisConfig{}, fmt.Errorf("couldn't open server config: %s", err)
 	}
-	return readServerConfig(f).WithDefaults()
+	defer f.Close()
+	conf, err := readServerConfig(f)
+	if err != nil {
+		return YetisConfig{}, err
+	}
+
+	return conf.WithDefaults(), nil
 }
 
-func readServerConfig(f io.Reader) YetisConfig {
+func readServerConfig(f io.Reader) (YetisConfig, error) {
 	str, err := io.ReadAll(f)
 	if err != nil {
-		log.Fatalf("Couldn't read server config: %s", err)
+		return YetisConfig{}, fmt.Errorf("couldn't read server config: %s", err)
 	}
 	var c YetisConfig
 	err = yaml.Unmarshal(str, &c)
 	if err != nil {
-		log.Fatalf("Failed to unmarshal config: %s", err)
+		return YetisConfig{}, fmt.Errorf("failed to unmarshal config: %s", err)
 	}
 	if !reflect.ValueOf(c.Alerting.Mail).IsZero() {
 		err = c.Alerting.Mail.Validate()
 		if err != nil {
-			log.Fatalf("Mail validation failed: %s", err)
+			return YetisConfig{}, fmt.Errorf("mail validation failed: %s", err)
 		}
 	}
-	return c
+	return c, nil
 }

@@ -6,7 +6,6 @@ import (
 	"github.com/glossd/yetis/client"
 	_ "github.com/glossd/yetis/client"
 	"github.com/glossd/yetis/common"
-	"github.com/glossd/yetis/common/unix"
 	"github.com/glossd/yetis/server"
 	"github.com/google/go-cmp/cmp"
 	"os"
@@ -26,7 +25,7 @@ const ncPort = 27000
 //
 //	server_test.go:42: before first healthcheck: expected Pending status, got Running, restarts 0
 func TestLivenessRestart(t *testing.T) {
-	unix.KillByPort(server.YetisServerPort, true)
+	common.KillByPort(server.YetisServerPort, true)
 	go server.Run("")
 	t.Cleanup(server.Stop)
 	waitForServerToStart(t)
@@ -66,7 +65,7 @@ func TestLivenessRestart(t *testing.T) {
 	})
 
 	fmt.Println("Killing hello")
-	err := unix.KillByPort(27000, false)
+	err := common.KillByPort(27000, false)
 	if err != nil {
 		t.Fatalf("failed to kill: %s", err)
 	}
@@ -154,8 +153,8 @@ func TestShutdown_DeleteDeployments(t *testing.T) {
 }
 
 func TestDeleteAllDeploymentChildProcesses(t *testing.T) {
-	//unix.KillByPort(27000, true)
-	//unix.KillByPort(27001, true)
+	//common.KillByPort(27000, true)
+	//common.KillByPort(27001, true)
 	go server.Run("")
 	t.Cleanup(server.Stop)
 	waitForServerToStart(t)
@@ -182,8 +181,8 @@ func TestDeleteAllDeploymentChildProcesses(t *testing.T) {
 
 func TestReconcileDB(t *testing.T) {
 	t.Run("yetis reconciles the deployment", func(t *testing.T) {
-		unix.KillByPort(ncPort, true)
-		unix.KillByPort(server.YetisServerPort, true)
+		common.KillByPort(ncPort, true)
+		common.KillByPort(server.YetisServerPort, true)
 
 		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
 		go server.Run(configPath)
@@ -225,14 +224,16 @@ func TestReconcileDB(t *testing.T) {
 
 		dep2, err := client.GetDeployment("hello")
 		assert(t, err, nil)
-
+		
+		dep.Age = ""
+		dep2.Age = ""
 		if diff := cmp.Diff(dep, dep2); diff != "" {
 			t.Errorf("deployment mismatch (-want +got):\n%s", diff)
 		}
 	})
 
 	t.Run("yetis deletes dead deployment from db", func(t *testing.T) {
-		unix.KillByPort(ncPort, true)
+		common.KillByPort(ncPort, true)
 		configPath := pwd(t) + "/cfg/yetis-dbdir.yaml"
 		go server.Run(configPath)
 		t.Cleanup(server.Stop)

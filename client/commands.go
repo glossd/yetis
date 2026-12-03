@@ -44,14 +44,18 @@ type MailAlerting struct {
 	Password string
 }
 
-func StartBackground(pathToConfig string, skipQuestions bool) {
+func StartBackground(pathToConfig string, skipQuestions bool) error {
 	if !unix.ExecutableExists("yetis") {
 		fmt.Println("yetis is not installed")
 	}
 
 	c := common.YetisConfig{}.WithDefaults()
 	if pathToConfig != "" {
-		c = common.ReadServerConfig(pathToConfig)
+		var err error
+		c, err = common.ReadServerConfig(pathToConfig)
+		if err != nil {
+			return err
+		}
 	}
 
 	if common.IsRoot() {
@@ -65,7 +69,7 @@ func StartBackground(pathToConfig string, skipQuestions bool) {
 			}
 		} else {
 			if _, _, err := unix.GetUserIdAndGroupId(c.Deployment.Username); err != nil {
-				log.Fatalf("Unable to get user id and group id of %s: %s\n", c.Deployment.Username, err)
+				return fmt.Errorf("unable to get user id and group id of %s: %s\n", c.Deployment.Username, err)
 			}
 		}
 	} else {
@@ -79,7 +83,7 @@ func StartBackground(pathToConfig string, skipQuestions bool) {
 	}
 
 	if err := unix.MkDirIfNotExists(c.Logdir); err != nil {
-		log.Fatalf("Server log directory %s: %s\n", c.Logdir, err)
+		return fmt.Errorf("server log directory %s: %s\n", c.Logdir, err)
 	}
 	logFilePath := filepath.Join(c.Logdir, common.YetisLogFileName)
 	file, err := os.OpenFile(logFilePath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0750)
@@ -98,6 +102,7 @@ func StartBackground(pathToConfig string, skipQuestions bool) {
 		fmt.Println("Yetis hasn't started, check the log at", logFilePath)
 	}
 	fmt.Println("Yetis started successfully")
+	return nil
 }
 
 func Info() {
@@ -260,28 +265,31 @@ func IsServerRunning() bool {
 }
 
 func ShutdownServer(timeout time.Duration) {
-	stopYetis(timeout, syscall.SIGTERM, true)
+	err := stopYetis(timeout, syscall.SIGTERM, true)
+	if err != nil {
+		log.Fatalf("Failed to shut down yetis: %v", err)
+	}
 	fmt.Println("Yetis server and all the deployments were shut down.")
 }
 
 func stopYetis(timeout time.Duration, sig os.Signal, shouldKill bool) error {
 	fmt.Println("Shutting down yetis server...")
 	if !IsServerRunning() {
-		log.Fatalf("Could not stop Yetis server, server is not running.")
+		return fmt.Errorf("could not stop Yetis server, server is not running.")
 	}
-	pid, err := unix.GetPidByPort(server.YetisServerPort)
+	pid, err := common.GetPidByPort(server.YetisServerPort)
 	if err != nil {
-		log.Fatalf("Could not stop Yetis server, failed to get Yetis pid: %s", err)
+		return fmt.Errorf("could not stop Yetis server, failed to get Yetis pid: %s", err)
 	}
 
 	process, err := os.FindProcess(pid)
 	if err != nil {
-		log.Fatalf("Couldn't find Yetis process (pid %d): %s\n", pid, err)
+		return fmt.Errorf("couldn't find Yetis process (pid %d): %s\n", pid, err)
 	}
 
 	err = process.Signal(sig)
 	if err != nil {
-		log.Fatalf("Failed to terminate server (pid %d): %s\n", pid, err)
+		return fmt.Errorf("failed to terminate server (pid %d): %s\n", pid, err)
 	}
 	after := time.After(timeout)
 loop:
@@ -317,6 +325,19 @@ loop:
 func Upgrade(version string) error {
 	serverClientVersionsWarning()
 
+	yetConf, err := fetch.Get[server.ConfigResponse]("/config")
+	if err != nil {
+		return fmt.Errorf("error fetching Yetis server config: %v", err)
+	}
+	isDbInMemory := yetConf.Dbdir == ""
+	if isDbInMemory {
+		fmt.Println("Yetis server is running in-memory database, the deployments will be shut down.")
+		yes := unix.AskForConfirmation("Do you still want to proceed?")
+		if !yes {
+			os.Exit(0)
+		}
+	}
+
 	if version == "" {
 		version = "latest"
 	}
@@ -329,21 +350,21 @@ func Upgrade(version string) error {
 
 	exePath, err := os.Executable()
 	if err != nil {
-		log.Fatalf("failed to find yetis executable path: %v", err)
+		return fmt.Errorf("failed to find yetis executable path: %v", err)
 	}
 	realPath, err := filepath.EvalSymlinks(exePath)
 	if err != nil {
-		log.Fatalf("Failed to resolve symlinks: %v", err)
+		return fmt.Errorf("failed to resolve symlinks: %v", err)
 	}
 	expectPath := "/usr/local/bin/yetis"
 	if realPath != expectPath {
-		fmt.Printf("Path to executable Yetis file is not %s, will replace %s\n", expectPath, realPath)
+		fmt.Printf("Path to executable Yetis file is not %s, will replace %s", expectPath, realPath)
 	}
 
 	tmpPath := realPath + "-upgrade-tmp"
 	err = os.Rename(realPath, tmpPath)
 	if err != nil {
-		log.Fatalf("Failed to remove old Yetis executable: %s\n", err)
+		return fmt.Errorf("failed to move old Yetis executable: %s", err)
 	}
 
 	successfullyStarted := false
@@ -351,12 +372,12 @@ func Upgrade(version string) error {
 		if successfullyStarted {
 			err := os.Remove(tmpPath)
 			if err != nil {
-				log.Printf("Failed to remove old Yetis executable: %s\n", err)
+				fmt.Printf("Failed to remove old Yetis executable: %s", err)
 			}
 		} else {
 			err := os.Rename(tmpPath, realPath)
 			if err != nil {
-				log.Printf("Failed to return old Yetis executable: %s\n", err)
+				fmt.Printf("DATA CORRUPTION! Failed to return old Yetis executable: %s", err)
 			}
 		}
 	}()
@@ -370,48 +391,58 @@ func Upgrade(version string) error {
 		url = "https://github.com/glossd/yetis/releases/download/v0.4.3/yetis"
 	}
 
-	downloadBinaryTo(url, realPath)
+	err = downloadBinaryTo(url, realPath)
+	if err != nil {
+		return fmt.Errorf("failed to download new Yetis executable: %v", err)
+	}
 
 	if err := os.Chmod(realPath, 0755); err != nil {
-		log.Fatalf("Error setting permissions on Yetis executable: %v\n", err)
+		return fmt.Errorf("error setting permissions on Yetis executable: %v", err)
 	}
 
-	res, err := fetch.Get[server.ConfigResponse]("/config")
-	if err != nil {
-		log.Fatalf("Error fetching Yetis config: %v\n", err)
+	sig := syscall.SIGINT
+	if isDbInMemory {
+		sig = syscall.SIGTERM
 	}
-
-	err = stopYetis(10*time.Second, syscall.SIGINT, false)
+	err = stopYetis(10*time.Second, sig, false)
 	if err != nil {
-		log.Fatalf("Error stopping Yetis server: %v\n", err)
+		return fmt.Errorf("error stopping Yetis server: %v\n", err)
 	}
 	fmt.Println("Yetis server stopped...")
 
-	StartBackground(res.ConfigPath, true)
+	err = StartBackground(yetConf.ConfigPath, true)
+	if err != nil {
+		return fmt.Errorf("failed to restart Yetis server: %v", err)
+	}
+	if !common.IsPortOpenRetry(server.YetisServerPort, time.Millisecond, 3000) {
+		return fmt.Errorf("server has not started on port %d", server.YetisServerPort)
+	}
+	fmt.Println("Yetis server was upgraded successfully.")
 	successfullyStarted = true
 	return nil
 }
 
-func downloadBinaryTo(url string, realPath string) {
+func downloadBinaryTo(url string, realPath string) error {
 	resp, err := http.Get(url)
 	if err != nil {
-		log.Fatalf("Error downloading Yetis file: %s\n", err)
+		return fmt.Errorf("error downloading Yetis file: %s\n", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Fatalf("Error downloading Yetis file, http status: %d\n", resp.StatusCode)
+		return fmt.Errorf("error downloading Yetis file, http status: %d\n", resp.StatusCode)
 	}
 
 	out, err := os.OpenFile(realPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
 	if err != nil {
-		log.Fatalf("Error create new Yetis executable: %v\n", err)
+		return fmt.Errorf("error create new Yetis executable: %v\n", err)
 	}
 	defer out.Close()
 
 	if _, err := io.Copy(out, resp.Body); err != nil {
-		log.Fatalf("Error saving new Yetis executable: %v\n", err)
+		return fmt.Errorf("error saving new Yetis executable: %v\n", err)
 	}
+	return nil
 }
 
 func validateUpgradeVersion(version string) error {
@@ -425,7 +456,7 @@ func validateUpgradeVersion(version string) error {
 	defer cancel()
 	latestVersion, err := common.FetchLatestVersion(ctx)
 	if err != nil {
-		log.Printf("Could not find yetis latest version: %v", err)
+		log.Printf("could not find yetis latest version: %v", err)
 	} else {
 		if latestVersion == serverInfo.Version {
 			return fmt.Errorf("Yetis server is already at latest version: %s\n", serverInfo.Version)
@@ -435,10 +466,10 @@ func validateUpgradeVersion(version string) error {
 	if version != "latest" {
 		compare, err := common.CompareVersion(version, serverInfo.Version)
 		if err != nil {
-			return fmt.Errorf("Failed to compare yetis server version: %v", err)
+			return fmt.Errorf("failed to compare yetis server version: %v", err)
 		}
 		if compare <= 0 {
-			return fmt.Errorf("The target version %s is not greater than the server version %s", version, serverInfo.Version)
+			return fmt.Errorf("the target version %s is not greater than the server version %s", version, serverInfo.Version)
 		}
 	}
 	return nil

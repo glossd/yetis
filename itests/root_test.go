@@ -2,11 +2,9 @@ package itests
 
 import (
 	"bytes"
-	"fmt"
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/client"
 	"github.com/glossd/yetis/common"
-	"github.com/glossd/yetis/common/unix"
 	"github.com/glossd/yetis/server"
 	"io"
 	"log"
@@ -32,7 +30,7 @@ func TestRoot_RunDeploymentFromYetisConfig(t *testing.T) {
 	}
 	checkDeploymentRunning(t, "hello")
 
-	ncPid, err := unix.GetPidByPort(27000)
+	ncPid, err := common.GetPidByPort(27000)
 	if err != nil {
 		t.Fatalf("could not get pid of member 27000: %v", err)
 	}
@@ -44,7 +42,9 @@ func TestRoot_RunDeploymentFromYetisConfig(t *testing.T) {
 	if owner == "root" {
 		t.Errorf("owner of nc process is root")
 	}
-	expectedUsername := common.ReadServerConfig(configPath).Deployment.Username
+	config, err := common.ReadServerConfig(configPath)
+	assert(t, err, nil)
+	expectedUsername := config.Deployment.Username
 	if owner != expectedUsername {
 		t.Errorf("owner of nc process is the username from deployment, got=%s, want=%s", owner, expectedUsername)
 	}
@@ -74,7 +74,7 @@ func TestRoot_Upgrade(t *testing.T) {
 		if err == nil {
 			t.Fatalf("upgrade should have failed")
 		}
-		if !strings.HasPrefix(err.Error(), "The target version") {
+		if !strings.HasPrefix(err.Error(), "the target version") {
 			t.Errorf("upgrade failed differently: %v", err)
 		}
 	})
@@ -113,7 +113,7 @@ func TestRoot_Upgrade(t *testing.T) {
 
 		get, err := fetch.Get[server.InfoResponse]("/info")
 		if err != nil {
-			fmt.Println("Server hasn't responded", err)
+			t.Fatal("Server hasn't responded", err)
 		}
 
 		if get.Version != common.YetisVersion {
@@ -128,7 +128,7 @@ func TestRoot_Upgrade(t *testing.T) {
 
 		get, err = fetch.Get[server.InfoResponse]("/info")
 		if err != nil {
-			fmt.Println("Server hasn't responded", err)
+			t.Fatal("Server hasn't responded", err)
 		}
 
 		if get.Version == common.YetisVersion {

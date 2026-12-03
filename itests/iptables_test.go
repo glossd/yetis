@@ -5,7 +5,6 @@ import (
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/client"
 	"github.com/glossd/yetis/common"
-	"github.com/glossd/yetis/common/unix"
 	"github.com/glossd/yetis/server"
 	"os"
 	"strconv"
@@ -50,7 +49,7 @@ func TestProxyUpdatesWhenDeploymentRestartsOnLivenessFailure(t *testing.T) {
 	}
 	checkOK()
 
-	err = unix.KillByPort(dep.Spec.YetisPort(), true)
+	err = common.KillByPort(dep.Spec.YetisPort(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +161,7 @@ func TestDeploymentRestartWithNewYetisPort(t *testing.T) {
 
 	checkDeploymentRunning(t, "go")
 
-	err = unix.KillByPort(firstDep.Spec.YetisPort(), true)
+	err = common.KillByPort(firstDep.Spec.YetisPort(), true)
 	if err != nil {
 		t.Fatal(err)
 	}

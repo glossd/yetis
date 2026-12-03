@@ -241,26 +241,27 @@ func DeleteDeployment(r fetch.Request[fetch.Empty]) error {
 	if err != nil {
 		return err
 	}
+	name = d.Spec.Name
 
-	updateDeploymentStatus(name, Terminating)
+	updateDeploymentStatus(d.Spec.Name, Terminating)
 
 	err = terminateProcess(r.Context, d.Pid)
 	if err != nil {
 		return err
 	}
 
-	err = deleteDeployment(name)
+	err = deleteDeployment(d.Spec.Name)
 	if err != nil {
-		log.Printf("Deployment was not deleted from bunt db '%s': %v", name, err)
+		log.Printf("Deployment was not deleted from bunt db '%s': %v", d.Spec.Name, err)
 	}
-	deleteLivenessCheck(name)
+	deleteLivenessCheck(d.Spec.Name)
 	if d.Spec.Proxy.Port > 0 {
 		err := proxy.DeletePortForwarding(d.Spec.Proxy.Port, d.Spec.LivenessProbe.Port())
 		if err != nil {
 			log.Println("Failed to delete port forwarding:", err)
 		}
 	}
-	log.Printf("Deleted deployment '%s'\n", name)
+	log.Printf("Deleted deployment '%s'\n", d.Spec.Name)
 	return nil
 }
 

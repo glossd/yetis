@@ -28,8 +28,16 @@ func Run(configPath string) {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds) // adds time to the log
 
 	if configPath != "" {
-		serverConfig = common.ReadServerConfig(configPath)
-		serverConfigPath = configPath
+		var err error
+		serverConfig, err = common.ReadServerConfig(configPath)
+		if err != nil {
+			log.Fatal("Failed to read server config", err)
+		}
+		serverConfigPath, err = unix.ToAbsPath(configPath)
+		if err != nil {
+			log.Println("Failed to get absolute path for config file", err)
+			serverConfigPath = configPath
+		}
 	}
 
 	var yetisDbFile string
@@ -48,6 +56,13 @@ func Run(configPath string) {
 		err := reconcileDB()
 		if err != nil {
 			log.Fatalf("Failed to reconcile DB: %s\n", err)
+		}
+		deps, err := getAllDeployments()
+		if err != nil {
+			log.Fatalf("Failed to reconcile DB: could not get all deployments: %s\n", err)
+		}
+		for _, dep := range deps {
+			startLivenessCheck(dep.Spec)
 		}
 	}
 
@@ -163,8 +178,11 @@ type ConfigResponse struct {
 }
 
 func Config(_ fetch.Empty) (*ConfigResponse, error) {
+	var copyServerConfig common.YetisConfig
+	copyServerConfig = serverConfig
+	copyServerConfig.Alerting.Mail = common.Mail{}
 	return &ConfigResponse{
 		ConfigPath:  serverConfigPath,
-		YetisConfig: serverConfig,
+		YetisConfig: copyServerConfig,
 	}, nil
 }
