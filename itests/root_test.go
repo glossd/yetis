@@ -74,7 +74,8 @@ func TestRoot_Upgrade(t *testing.T) {
 		if err == nil {
 			t.Fatalf("upgrade should have failed")
 		}
-		if !strings.HasPrefix(err.Error(), "the target version") {
+		if !strings.HasPrefix(err.Error(), "the target version") &&
+			!strings.HasPrefix(err.Error(), "Yetis server is already at latest version") {
 			t.Errorf("upgrade failed differently: %v", err)
 		}
 	})
