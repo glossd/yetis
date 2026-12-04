@@ -68,6 +68,7 @@ Add flag `-w` to watch the updates
 Server Commands:
 	start [-f FILENAME]     start Yetis server
 	shutdown                terminate Yetis server
+	upgrade [-v VERSION]    upgrades Yetis server keeping the deployments running. VERSION defaults to latest.
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.

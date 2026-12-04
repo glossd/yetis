@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/glossd/fetch"
+	"github.com/glossd/yetis/common/unix"
 	"io"
 	"log"
 	"os"
@@ -144,6 +145,11 @@ func ReadConfigs(path string) ([]Config, error) {
 	cs, err := unmarshal(f)
 	if err != nil {
 		return nil, err
+	}
+
+	absPath, err := unix.ToAbsPath(path)
+	if err == nil {
+		path = absPath
 	}
 
 	cs = setDefault(filepath.Dir(path), setEnvVars(cs))

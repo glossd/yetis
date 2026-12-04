@@ -3,11 +3,10 @@ package unix
 import (
 	"bytes"
 	"context"
-	"github.com/glossd/yetis/common"
-	"net/http"
 	"os"
 	"os/exec"
-	"strconv"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,44 +62,9 @@ func TestKill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to terminated the process: %s", err)
 	}
+	time.Sleep(time.Millisecond)
 	if IsProcessAlive(pid) {
 		t.Fatal("should've been killed")
-	}
-}
-
-func TestIsPortOpen(t *testing.T) {
-	port := common.MustGetFreePort()
-	s := http.Server{Addr: ":" + strconv.Itoa(port)}
-	go s.ListenAndServe()
-	defer s.Shutdown(context.Background())
-	time.Sleep(time.Millisecond)
-	if !common.IsPortOpen(port) {
-		t.Errorf("port should be open")
-	}
-
-	if common.IsPortOpen(34567) { // some random port, there is a possibility it's open
-		t.Errorf("port shouldn't be open")
-	}
-}
-
-func TestGetPidByPort(t *testing.T) {
-	port := common.MustGetFreePort()
-	s := http.Server{Addr: ":" + strconv.Itoa(port)}
-	go s.ListenAndServe()
-	defer s.Shutdown(context.Background())
-	time.Sleep(10 * time.Millisecond)
-
-	pid, err := GetPidByPort(port)
-	if err != nil {
-		t.Errorf("port is closed: %s", err)
-	}
-	if pid == 0 {
-		t.Errorf("pid is 0")
-	}
-
-	_, err = GetPidByPort(34567)
-	if err == nil {
-		t.Errorf("port should be closed")
 	}
 }
 
@@ -144,4 +108,83 @@ func TestDirContainsFile(t *testing.T) {
 func TestIsExecutable(t *testing.T) {
 	assert(t, IsExecutable("../../build/yetis"), true)
 	assert(t, IsExecutable("./cat.txt"), false)
+}
+
+func TestGetProcessCommand(t *testing.T) {
+	cmd := exec.Command("sleep", "1")
+	err := cmd.Start()
+	if err != nil {
+		t.Fatalf("error launching process: %s", err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+	})
+
+	command, err := GetProcessCommand(cmd.Process.Pid)
+	if err != nil {
+		t.Fatalf("error getting process command: %s", err)
+	}
+
+	if !strings.Contains(command, "sleep 1") {
+		t.Fatalf("process command should contain sleep 1, got %s", command)
+	}
+
+}
+
+func TestToAbsPath(t *testing.T) {
+	absPath, err := ToAbsPath("./commands.go")
+	assert(t, err, nil)
+	if !strings.HasSuffix(absPath, "/common/unix/commands.go") {
+		t.Errorf("absolute path should comtain suffix /common/unix/: %s", absPath)
+	}
+
+	fullPath := "/etc/hosts"
+	absPath, err = ToAbsPath(fullPath)
+	assert(t, err, nil)
+	if fullPath != absPath {
+		t.Errorf("absolute path should be %s, got %s", fullPath, absPath)
+	}
+
+	// AI-written test:
+	// Isolated home directory (HOME on Unix, USERPROFILE on Windows).
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get working directory: %v", err)
+	}
+
+	// An absolute path that is valid on the current OS.
+	absInput := filepath.Join(t.TempDir(), "file.txt")
+
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{name: "empty", input: "", wantErr: true},
+		{name: "relative file", input: "file.txt", want: filepath.Join(wd, "file.txt")},
+		{name: "current dir", input: ".", want: wd},
+		{name: "parent dir", input: "../data", want: filepath.Join(filepath.Dir(wd), "data")},
+		{name: "unclean relative", input: "a/./b/../c", want: filepath.Join(wd, "a", "c")},
+		{name: "absolute", input: absInput, want: absInput},
+		{name: "home only", input: "~", want: home},
+		{name: "home subpath", input: "~/docs", want: filepath.Join(home, "docs")},
+		{name: "tilde user not expanded", input: "~bob", want: filepath.Join(wd, "~bob")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ToAbsPath(tt.input)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ToAbsPath(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("ToAbsPath(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
 }

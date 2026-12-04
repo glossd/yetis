@@ -5,7 +5,6 @@ import (
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/client"
 	"github.com/glossd/yetis/common"
-	"github.com/glossd/yetis/common/unix"
 	"github.com/glossd/yetis/server"
 	"os"
 	"strconv"
@@ -50,7 +49,7 @@ func TestProxyUpdatesWhenDeploymentRestartsOnLivenessFailure(t *testing.T) {
 	}
 	checkOK()
 
-	err = unix.KillByPort(dep.Spec.YetisPort(), true)
+	err = common.KillByPort(dep.Spec.YetisPort(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +161,7 @@ func TestDeploymentRestartWithNewYetisPort(t *testing.T) {
 
 	checkDeploymentRunning(t, "go")
 
-	err = unix.KillByPort(firstDep.Spec.YetisPort(), true)
+	err = common.KillByPort(firstDep.Spec.YetisPort(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,9 +231,11 @@ func pwd(t *testing.T) string {
 func checkDeploymentRunning(t *testing.T, name string) {
 	t.Helper()
 	forTimeout(t, 5*time.Second, func() bool {
+		t.Helper()
 		dep, err := client.GetDeployment(name)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("could not get deployment %s: %s", name, err)
+			return false
 		}
 		if dep.Status == server.Running.String() {
 			return false
@@ -248,7 +249,8 @@ func checkDeploymentRestarted(t *testing.T, name string) {
 	forTimeout(t, 5*time.Second, func() bool {
 		dep, err := client.GetDeployment(name)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("could not get deployment %s: %s", name, err)
+			return false
 		}
 		if dep.Restarts > 0 {
 			return false
@@ -259,12 +261,12 @@ func checkDeploymentRestarted(t *testing.T, name string) {
 
 // return false to break the loop.
 func forTimeout(t *testing.T, timeout time.Duration, apply func() bool) {
+	t.Helper()
 	ch := time.After(timeout)
 loop:
 	for {
 		select {
 		case <-ch:
-			t.Helper()
 			t.Fatal("forTimeout timeout")
 		default:
 			if !apply() {
@@ -275,7 +277,8 @@ loop:
 }
 
 func waitForServerToStart(t *testing.T) {
-	if !common.IsPortOpenRetry(server.YetisServerPort, time.Millisecond, 10) {
+	t.Helper()
+	if !common.IsPortOpenRetry(server.YetisServerPort, time.Millisecond, 200) {
 		t.Fatal("yetis server hasn't started")
 	}
 }

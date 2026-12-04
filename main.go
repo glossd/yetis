@@ -5,10 +5,14 @@ import (
 	"github.com/glossd/yetis/client"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/server"
+	"log"
 	"os"
 	"strconv"
 	"time"
 )
+
+// changed with go build ldflags during tests
+var TestType = ""
 
 func main() {
 	args := os.Args
@@ -49,16 +53,29 @@ func main() {
 
 		server.Run(args[3])
 	case "start":
-		if len(args) == 2 {
-			client.StartBackground("")
-			return
-		}
-		if len(args) != 4 || args[2] != "-f" {
-			printFlags("start", Flag{Def: "-f FILENAME", Des: "path to the yetis config"})
-			return
+		var path string
+		var yes bool
+
+		for i := 2; i < len(args); i++ {
+			switch {
+			case args[i] == "-y":
+				yes = true
+			case args[i] == "-f" && i+1 < len(args):
+				i++ // consume the filename
+				path = args[i]
+			default:
+				printFlags("start",
+					Flag{Def: "-f FILENAME", Des: "path to the yetis config"},
+					Flag{Def: "-y", Des: "assume yes"},
+				)
+				return
+			}
 		}
 
-		client.StartBackground(args[3])
+		err := client.StartBackground(path, yes)
+		if err != nil {
+			log.Fatalf("Yetis start failed: %v", err)
+		}
 	case "shutdown":
 		if len(args) == 2 {
 			client.ShutdownServer(5 * time.Minute)
@@ -70,6 +87,24 @@ func main() {
 			fmt.Println("second argument should be the timeout in seconds")
 		}
 		client.ShutdownServer(time.Duration(seconds) * time.Second)
+	case "upgrade":
+		if len(args) == 2 {
+			err := client.Upgrade("")
+			if err != nil {
+				log.Fatalf("Upgrade failed: %s", err)
+			}
+			return
+		}
+
+		if len(args) != 4 || args[2] != "-v" {
+			printFlags("start", Flag{Def: "-v VERSION", Des: "version of yetis to upgrade to, e.g. v0.4.4"})
+			return
+		}
+
+		err := client.Upgrade(args[3])
+		if err != nil {
+			log.Fatalf("Upgrade failed: %s", err)
+		}
 	case "get": // deprecated.
 		fallthrough
 	case "list": // is back in business
@@ -156,6 +191,7 @@ func printHelp() {
 Server Commands:
 	start [-f FILENAME]     start Yetis server
 	shutdown                terminate Yetis server
+	upgrade [-v VERSION]    upgrade Yetis server keeping the deployments running. VERSION defaults to latest.
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.

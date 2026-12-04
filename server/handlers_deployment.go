@@ -41,7 +41,7 @@ func CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDep
 	}
 
 	// If the deployment already exists, restart it
-	d, count := getDeploymentByRootName(spec.Name)
+	d, count := getDeploymentByRootNameWithCount(spec.Name)
 	if count > 0 {
 		nameNum := d.Spec.Name
 		err := restartDeployment(req.Context, nameNum, &spec)
@@ -213,18 +213,10 @@ func GetDeployment(r fetch.Request[fetch.Empty]) (*DeploymentFullInfo, error) {
 	if name == "" {
 		return nil, fmt.Errorf("name can't be empty")
 	}
-	d, count := getDeploymentByRootName(name)
-	if count == 0 {
-		return nil, fmt.Errorf("name '%s' doesn't exist", name)
+	d, err := getDeploymentByRootName(name)
+	if err != nil {
+		return nil, err
 	}
-	if count > 1 {
-		var ok bool
-		d, ok = getDeployment(name)
-		if !ok {
-			return nil, fmt.Errorf("found multiple deployments of '%s', none matched exactly the provided name", name)
-		}
-	}
-
 	return deploymentToInfo(d), nil
 }
 
@@ -245,30 +237,31 @@ func DeleteDeployment(r fetch.Request[fetch.Empty]) error {
 		return fmt.Errorf(`name can't be empty`)
 	}
 
-	d, ok := getDeployment(name)
-	if !ok {
-		return fmt.Errorf(`'%s' doesn't exist'`, name)
+	d, err := getDeploymentByRootName(name)
+	if err != nil {
+		return err
 	}
+	name = d.Spec.Name
 
-	updateDeploymentStatus(name, Terminating)
+	updateDeploymentStatus(d.Spec.Name, Terminating)
 
-	err := terminateProcess(r.Context, d.Pid)
+	err = terminateProcess(r.Context, d.Pid)
 	if err != nil {
 		return err
 	}
 
-	err = deleteDeployment(name)
+	err = deleteDeployment(d.Spec.Name)
 	if err != nil {
-		log.Printf("Deployment was not deleted from bunt db '%s': %v", name, err)
+		log.Printf("Deployment was not deleted from bunt db '%s': %v", d.Spec.Name, err)
 	}
-	deleteLivenessCheck(name)
+	deleteLivenessCheck(d.Spec.Name)
 	if d.Spec.Proxy.Port > 0 {
 		err := proxy.DeletePortForwarding(d.Spec.Proxy.Port, d.Spec.LivenessProbe.Port())
 		if err != nil {
 			log.Println("Failed to delete port forwarding:", err)
 		}
 	}
-	log.Printf("Deleted deployment '%s'\n", name)
+	log.Printf("Deleted deployment '%s'\n", d.Spec.Name)
 	return nil
 }
 
@@ -281,12 +274,9 @@ func RestartDeployment(r fetch.Request[fetch.Empty]) error {
 }
 
 func restartDeployment(ctx context.Context, name string, reapplySpec *common.DeploymentSpec) error {
-	oldDeployment, count := getDeploymentByRootName(name)
-	if count == 0 {
-		return fmt.Errorf(`deployment '%s' doesn't exist'`, name)
-	}
-	if count > 1 {
-		return fmt.Errorf("found more than one deployment  of '%s'", name)
+	oldDeployment, err := getDeploymentByRootName(name)
+	if err != nil {
+		return err
 	}
 
 	if reapplySpec != nil {
@@ -300,7 +290,6 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 
 	deleteLivenessCheck(name)
 	var newSpec common.DeploymentSpec
-	var err error
 	if oldDeployment.Spec.Strategy.Type == common.RollingUpdate {
 		// todo reapplySpec for apply restart
 		applySpec := oldDeployment.Spec

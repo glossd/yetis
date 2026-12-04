@@ -81,7 +81,7 @@ func TestLivenessResurrection(t *testing.T) {
 
 func assertD(t *testing.T, status ProcessStatus, restarts int) {
 	t.Helper()
-	d, ok := getDeployment("liveness")
+	d, ok := getDeploymentByExactName("liveness")
 	assert(t, ok, true)
 	assert(t, d.Status, status)
 	assert(t, d.Restarts, restarts)
