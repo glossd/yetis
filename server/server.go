@@ -117,7 +117,7 @@ func runWithGracefulShutDown(r *http.ServeMux) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatalf("Server forced to shutdown: %s", err)
+		log.Fatalf("Server force shutdown: %s", err)
 	}
 
 	log.Println("Yetis server exiting")

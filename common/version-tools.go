@@ -69,7 +69,7 @@ func highestTag(tags []string) string {
 		return ""
 	}
 	var best string
-	for _, tag := range tags[1:] {
+	for _, tag := range tags {
 		if best == "" {
 			_, err := parse(tag)
 			if err == nil {

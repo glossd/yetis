@@ -46,7 +46,8 @@ func reconcileDB() error {
 func verifyProcessHasTheSameCommand(d deployment) error {
 	cmdLine, err := unix.GetProcessCommand(d.Pid)
 	if err != nil {
-		return fmt.Errorf("failed to get process command line for deployment %s: %v", d.Spec.Name, err)
+		log.Printf("Failed to get process command line for deployment %s: %v\n", d.Spec.Name, err)
+		return nil
 	}
 	// some os adds prefix e.g. /run/rosetta/rosetta
 	// some could trim or remove a space
