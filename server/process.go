@@ -26,6 +26,18 @@ func launchProcess(c common.DeploymentSpec, wait bool) (pid int, logPath string,
 		if err != nil {
 			return 0, "", fmt.Errorf("failed to create log file for '%s': %s", c.Name, err)
 		}
+
+		if serverConfig.Deployment.Username != "" {
+			uid, gid, err := unix.GetUserIdAndGroupId(serverConfig.Deployment.Username)
+			if err != nil {
+				return 0, "", fmt.Errorf("failed to chown log file: couldn't get uid/gid of deployment user %s: %s", serverConfig.Deployment.Username, err)
+			}
+			if err := file.Chown(int(uid), int(gid)); err != nil {
+				file.Close()
+				return 0, "", fmt.Errorf("failed to chown log file: %w", err)
+			}
+		}
+
 		// todo close the file
 		pid, err = launchProcessWithOut(c, file, wait)
 		return pid, fullPath, err
@@ -119,25 +131,6 @@ func checkExecutable(c common.DeploymentSpec) error {
 		}
 	}
 	return nil
-}
-
-func getLogCounter(name, logDir string) int {
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		log.Printf("Couldn't read logdir: %s\n", err)
-		return -1
-	}
-	var highest = -1
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), name+"-") && strings.HasSuffix(entry.Name(), ".log") {
-			numStr := entry.Name()[(len(name) + 1):(len(entry.Name()) - 4)]
-			num, err := strconv.Atoi(numStr)
-			if err == nil {
-				highest = max(num, highest)
-			}
-		}
-	}
-	return highest
 }
 
 func terminateProcess(ctx context.Context, pid int) error {
