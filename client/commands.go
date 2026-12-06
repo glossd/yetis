@@ -129,9 +129,10 @@ func printDeploymentTable() (int, bool) {
 		return 0, false
 	} else {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tSTATUS\tPID\tRESTARTS\tAGE\tCOMMAND\tPORT")
+		fmt.Fprintln(tw, "NAME\tSTATUS\tPID\tRESTARTS\tAGE\tPORT\tCOMMAND")
 		for _, d := range views {
-			fmt.Fprintln(tw, fmt.Sprintf("%s\t%s\t%d\t%d\t%s\t%s\t%s", d.Name, d.Status, d.Pid, d.Restarts, d.Age, d.Command, d.PortInfo))
+			fmt.Fprintln(tw, fmt.Sprintf("%s\t%s\t%d\t%d\t%s\t%s\t%s",
+				d.Name, d.Status, d.Pid, d.Restarts, d.Age, d.PortInfo, common.Truncate(d.Command, 25, "...")))
 		}
 		tw.Flush()
 		return len(views), true
