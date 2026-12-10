@@ -15,6 +15,8 @@ import (
 	"syscall"
 )
 
+var mapOfLogFiles = common.Map[int, *os.File]{}
+
 func launchProcess(c common.DeploymentSpec, wait bool) (pid int, logPath string, err error) {
 	if c.Logdir == "stdout" {
 		pid, err = launchProcessWithOut(c, nil, wait)
@@ -26,8 +28,20 @@ func launchProcess(c common.DeploymentSpec, wait bool) (pid int, logPath string,
 		if err != nil {
 			return 0, "", fmt.Errorf("failed to create log file for '%s': %s", c.Name, err)
 		}
-		// todo close the file
+
+		if serverConfig.Deployment.Username != "" {
+			uid, gid, err := unix.GetUserIdAndGroupId(serverConfig.Deployment.Username)
+			if err != nil {
+				return 0, "", fmt.Errorf("failed to chown log file: couldn't get uid/gid of deployment user %s: %s", serverConfig.Deployment.Username, err)
+			}
+			if err := file.Chown(int(uid), int(gid)); err != nil {
+				file.Close()
+				return 0, "", fmt.Errorf("failed to chown log file: %w", err)
+			}
+		}
+
 		pid, err = launchProcessWithOut(c, file, wait)
+		mapOfLogFiles.Store(pid, file)
 		return pid, fullPath, err
 	}
 }
@@ -121,30 +135,21 @@ func checkExecutable(c common.DeploymentSpec) error {
 	return nil
 }
 
-func getLogCounter(name, logDir string) int {
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		log.Printf("Couldn't read logdir: %s\n", err)
-		return -1
-	}
-	var highest = -1
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), name+"-") && strings.HasSuffix(entry.Name(), ".log") {
-			numStr := entry.Name()[(len(name) + 1):(len(entry.Name()) - 4)]
-			num, err := strconv.Atoi(numStr)
-			if err == nil {
-				highest = max(num, highest)
-			}
-		}
-	}
-	return highest
-}
-
 func terminateProcess(ctx context.Context, pid int) error {
 	if pid != 0 {
 		err := unix.TerminateSession(ctx, pid)
 		if err != nil && err != context.DeadlineExceeded {
 			return err
+		}
+		logFile, ok := mapOfLogFiles.LoadAndDelete(pid)
+		if ok {
+			if logFile != nil {
+				logFile.Close()
+			} else {
+				log.Printf("mapOfLogFiles: log file is nil for pid %d", pid)
+			}
+		} else {
+			log.Printf("mapOfLogFiles: failed to find log file for pid %d", pid)
 		}
 	}
 	return nil

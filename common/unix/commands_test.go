@@ -12,20 +12,23 @@ import (
 )
 
 func TestIsProcessAlive(t *testing.T) {
-	cmd := exec.Command("sleep", "0.05")
+	cmd := exec.Command("sleep", "10")
 	err := cmd.Start()
 	if err != nil {
 		t.Fatalf("error launching process: %s", err)
 	}
 	pid := cmd.Process.Pid
 	if !IsProcessAlive(pid) {
-		t.Fatal("process should exist")
+		t.Errorf("process should exist")
 	}
 	if IsProcessAlive(32768) {
-		t.Fatal("pid shouldn't exist") // probs:)
+		t.Errorf("pid shouldn't exist") // probs:)
 	}
-
-	time.Sleep(55 * time.Millisecond)
+	err = cmd.Process.Kill()
+	if err != nil {
+		t.Errorf("error killing process: %s", err)
+	}
+	time.Sleep(time.Millisecond)
 	if IsProcessAlive(pid) {
 		t.Fatal("sleep should have terminated")
 	}
