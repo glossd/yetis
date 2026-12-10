@@ -15,6 +15,8 @@ import (
 	"syscall"
 )
 
+var mapOfLogFiles = common.Map[int, *os.File]{}
+
 func launchProcess(c common.DeploymentSpec, wait bool) (pid int, logPath string, err error) {
 	if c.Logdir == "stdout" {
 		pid, err = launchProcessWithOut(c, nil, wait)
@@ -38,8 +40,8 @@ func launchProcess(c common.DeploymentSpec, wait bool) (pid int, logPath string,
 			}
 		}
 
-		// todo close the file
 		pid, err = launchProcessWithOut(c, file, wait)
+		mapOfLogFiles.Store(pid, file)
 		return pid, fullPath, err
 	}
 }
@@ -138,6 +140,16 @@ func terminateProcess(ctx context.Context, pid int) error {
 		err := unix.TerminateSession(ctx, pid)
 		if err != nil && err != context.DeadlineExceeded {
 			return err
+		}
+		logFile, ok := mapOfLogFiles.Load(pid)
+		if ok {
+			if logFile != nil {
+				logFile.Close()
+			} else {
+				log.Printf("mapOfLogFiles: log file is nil for pid %d", pid)
+			}
+		} else {
+			log.Printf("mapOfLogFiles: failed to find log file for pid %d", pid)
 		}
 	}
 	return nil

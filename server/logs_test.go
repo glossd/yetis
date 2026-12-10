@@ -62,6 +62,4 @@ func TestLogRotation(t *testing.T) {
 	path, ok := PreviousLogPath("./logrotation/hello-3.log")
 	assert(t, ok, true)
 	assert(t, path, "logrotation/hello-2.log")
-
-	// todo use deployment.username to save the log file.
 }
