@@ -19,12 +19,16 @@ func TestIsProcessAlive(t *testing.T) {
 	}
 	pid := cmd.Process.Pid
 	if !IsProcessAlive(pid) {
-		t.Fatal("process should exist")
+		t.Errorf("process should exist")
 	}
 	if IsProcessAlive(32768) {
-		t.Fatal("pid shouldn't exist") // probs:)
+		t.Errorf("pid shouldn't exist") // probs:)
 	}
-	cmd.Process.Kill()
+	err = cmd.Process.Kill()
+	if err != nil {
+		t.Errorf("error killing process: %s", err)
+	}
+	time.Sleep(time.Millisecond)
 	if IsProcessAlive(pid) {
 		t.Fatal("sleep should have terminated")
 	}

@@ -141,7 +141,7 @@ func terminateProcess(ctx context.Context, pid int) error {
 		if err != nil && err != context.DeadlineExceeded {
 			return err
 		}
-		logFile, ok := mapOfLogFiles.Load(pid)
+		logFile, ok := mapOfLogFiles.LoadAndDelete(pid)
 		if ok {
 			if logFile != nil {
 				logFile.Close()

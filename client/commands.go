@@ -143,7 +143,7 @@ const upLine = "\033[A"
 
 func watch(f func() (numberOfLines int, ok bool)) {
 	var returnToStart string
-	preventWithSignalInterrupt()
+	preventSignalInterrupt()
 	for {
 		os.Stdout.WriteString(returnToStart)
 		returnToStart = ""
@@ -160,7 +160,7 @@ func watch(f func() (numberOfLines int, ok bool)) {
 	}
 }
 
-func preventWithSignalInterrupt() {
+func preventSignalInterrupt() {
 	go func() {
 		// prevent 'signal: interrupt' message from being printed on exit with Ctr^C
 		signalChan := make(chan os.Signal, 1)
@@ -241,11 +241,11 @@ func Logs(name string, stream, previous bool) {
 	} else {
 		path := r.LogPath
 		if stream {
-			preventWithSignalInterrupt()
+			preventSignalInterrupt()
 		}
 		if previous {
 			var ok bool
-			path, ok = server.PreviousLogPath(path)
+			path, ok = server.PreviousLogPath(path, r.Spec.Strategy.Type == common.RollingUpdate)
 			if !ok {
 				log.Fatalf("Could not find previous log file for deployment %s\n", name)
 			}
