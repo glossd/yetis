@@ -44,7 +44,7 @@ type MailAlerting struct {
 	Password string
 }
 
-func StartBackground(pathToConfig string, skipQuestions bool) error {
+func StartBackground(pathToConfig, oldVersion string, skipQuestions bool) error {
 	if !unix.ExecutableExists("yetis") {
 		fmt.Println("yetis is not installed")
 	}
@@ -90,7 +90,7 @@ func StartBackground(pathToConfig string, skipQuestions bool) error {
 	if err != nil {
 		fmt.Println("Failed to open log file at", logFilePath, err)
 	}
-	cmd := exec.Command("nohup", "yetis", "run", "-f", pathToConfig)
+	cmd := exec.Command("nohup", "yetis", "run", "-o", oldVersion, "-f", pathToConfig)
 	cmd.Stdout = file
 	cmd.Stderr = file
 	err = cmd.Start()
@@ -245,7 +245,7 @@ func Logs(name string, stream, previous bool) {
 		}
 		if previous {
 			var ok bool
-			path, ok = server.PreviousLogPath(path, r.Spec.Strategy.Type == common.RollingUpdate)
+			path, ok = server.PreviousLogPath(path)
 			if !ok {
 				log.Fatalf("Could not find previous log file for deployment %s\n", name)
 			}
@@ -335,11 +335,15 @@ loop:
 func Upgrade(version string) error {
 	serverClientVersionsWarning()
 
-	yetConf, err := fetch.Get[server.ConfigResponse]("/config")
+	oldYetConf, err := fetch.Get[server.ConfigResponse]("/config")
 	if err != nil {
 		return fmt.Errorf("error fetching Yetis server config: %v", err)
 	}
-	isDbInMemory := yetConf.Dbdir == ""
+	oldYetInfo, err := fetch.Get[server.InfoResponse]("/info")
+	if err != nil {
+		return fmt.Errorf("error fetching Yetis server info: %v", err)
+	}
+	isDbInMemory := oldYetConf.Dbdir == ""
 	if isDbInMemory {
 		fmt.Println("Yetis server is running in-memory database, the deployments will be shut down.")
 		yes := unix.AskForConfirmation("Do you still want to proceed?")
@@ -420,7 +424,7 @@ func Upgrade(version string) error {
 	}
 	fmt.Println("Yetis server stopped...")
 
-	err = StartBackground(yetConf.ConfigPath, true)
+	err = StartBackground(oldYetConf.ConfigPath, oldYetInfo.Version, true)
 	if err != nil {
 		return fmt.Errorf("failed to restart Yetis server: %v", err)
 	}

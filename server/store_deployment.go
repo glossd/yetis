@@ -240,7 +240,7 @@ func getDeploymentByName(name string) (deployment, error) {
 		}
 		return dep, nil
 	}
-	// fallback
+	// fallback, get by the key in case the RollingUpdate deployments are stuck.
 	if dep, ok := getDeploymentByKeyString(name); ok {
 		return dep, nil
 	}

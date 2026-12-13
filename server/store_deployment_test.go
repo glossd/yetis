@@ -320,6 +320,7 @@ func TestConcurrentUpdatesAreSerialized(t *testing.T) {
 	}
 }
 
+// ai, but seems useful
 func TestGetDeploymentByName(t *testing.T) {
 	t.Run("rolling key string resolves to the matching generation", func(t *testing.T) {
 		resetDeploymentStore(t)

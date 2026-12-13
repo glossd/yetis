@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-func reconcileDB() error {
+func reconcileDB(oldVersion string) error {
 	if db == nil {
 		return fmt.Errorf("buntDB is not initialized")
 	}
@@ -46,6 +46,12 @@ func reconcileDB() error {
 	for _, d := range left {
 		addKeyToNameIndex(d.key())
 	}
+
+	err = runMigrations(oldVersion)
+	if err != nil {
+		return fmt.Errorf("DB migration failed, : %v\n", err)
+	}
+
 	return nil
 }
 

@@ -103,6 +103,9 @@ func TestRestart_RollingUpdate_ZeroDowntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if firstDep.RollingUpdateRestarts != 0 {
+		t.Error("wrong rolling restart count", firstDep.RollingUpdateRestarts)
+	}
 
 	var stop atomic.Bool
 
@@ -131,10 +134,13 @@ func TestRestart_RollingUpdate_ZeroDowntime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checkDeploymentRunning(t, "go-1")
-	secondDep, err := client.GetDeployment("go-1")
+	checkDeploymentRunning(t, "go")
+	secondDep, err := client.GetDeployment("go")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if secondDep.RollingUpdateRestarts != 1 {
+		t.Error("wrong rolling restart count, want=1, got=", firstDep.RollingUpdateRestarts)
 	}
 	if firstDep.Spec.YetisPort() == secondDep.Spec.YetisPort() {
 		t.Fatal("restarted on the same port")
@@ -205,9 +211,9 @@ func TestRestartThroughApply_RollingUpdateStrategy(t *testing.T) {
 		t.Fatalf("apply errors: %v", errs)
 	}
 
-	checkDeploymentRunning(t, "go-1")
+	checkDeploymentRunning(t, "go")
 
-	secondDep, err := client.GetDeployment("go-1")
+	secondDep, err := client.GetDeployment("go")
 	assert(t, err, nil)
 	if firstDep.Spec.LivenessProbe.Port() == secondDep.Spec.LivenessProbe.Port() {
 		t.Error("ports supposed to be different")

@@ -24,7 +24,11 @@ const YetisServerPort = 34711
 var serverConfig = common.YetisConfig{}.WithDefaults()
 var serverConfigPath = ""
 
-func Run(configPath string) {
+func Run(configPath string) error {
+	return RunFull(configPath, "")
+}
+
+func RunFull(configPath, oldVersion string) error {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds) // adds time to the log
 
 	if configPath != "" {
@@ -53,7 +57,7 @@ func Run(configPath string) {
 	defer closeDB()
 
 	if yetisDbFile != "" {
-		err := reconcileDB()
+		err := reconcileDB(oldVersion)
 		if err != nil {
 			log.Fatalf("Failed to reconcile DB: %s\n", err)
 		}
@@ -83,6 +87,7 @@ func Run(configPath string) {
 	mux.HandleFunc("PUT /deployments/{name}/restart", fetch.ToHandlerFuncEmptyOut(RestartDeployment))
 
 	runWithGracefulShutDown(mux)
+	return nil
 }
 
 var quit = make(chan os.Signal)
