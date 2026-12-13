@@ -90,7 +90,12 @@ func StartBackground(pathToConfig, oldVersion string, skipQuestions bool) error 
 	if err != nil {
 		fmt.Println("Failed to open log file at", logFilePath, err)
 	}
-	cmd := exec.Command("nohup", "yetis", "run", "-o", oldVersion, "-f", pathToConfig)
+	command := []string{"yetis", "run", "-f", pathToConfig}
+	// todo remove once reaching v0.5.2 version, and update yetis-test download to v0.5.1 version
+	if TestType != "upgrade" {
+		command = append(command, "-o", oldVersion)
+	}
+	cmd := exec.Command("nohup", command...)
 	cmd.Stdout = file
 	cmd.Stderr = file
 	err = cmd.Start()
