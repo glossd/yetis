@@ -3,7 +3,7 @@
 <img src=".github/yetigopher.png" width="82" align="center" alt="i"/> System for managing applications on a single host.
 
 ---
-
+todo make the migration for RollingUpdatesRestarts
 ### Use Case
 You can't have Docker on your VPS but still want Kubernetes features.
 

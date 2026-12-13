@@ -8,7 +8,6 @@ import (
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/proxy"
 	"log"
-	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -41,10 +40,9 @@ func CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDep
 	}
 
 	// If the deployment already exists, restart it
-	d, count := getDeploymentByRootNameWithCount(spec.Name)
-	if count > 0 {
-		nameNum := d.Spec.Name
-		err := restartDeployment(req.Context, nameNum, &spec)
+	keys := getKeysByDeploymentName(spec.Name)
+	if len(keys) > 0 {
+		err := restartDeployment(req.Context, spec.Name, &spec)
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +68,7 @@ func CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDep
 		}
 	}
 
-	spec, err = startDeploymentWithEnv(spec, false, false)
+	dep, err := startDeploymentWithEnv(spec, 0, false, false)
 	if err != nil {
 		if spec.Proxy.Port > 0 {
 			_ = proxy.DeletePortForwarding(spec.Proxy.Port, spec.LivenessProbe.Port())
@@ -78,41 +76,42 @@ func CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDep
 		return nil, err
 	}
 
-	startLivenessCheck(spec)
+	startLivenessCheck(dep.key(), spec)
 
 	return &CRDeploymentResponse{Existed: false}, nil
 }
 
-func startDeploymentWithEnv(spec common.DeploymentSpec, upsert, setYetisPort bool) (common.DeploymentSpec, error) {
+func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, upsert, setYetisPort bool) (deployment, error) {
+	key := deploymentKey{name: spec.Name, rollingUpdateRestarts: rollingRestarts}
 	var err error
 	if setYetisPort {
 		spec, err = setYetisPortEnv(spec.WithDefaults().(common.DeploymentSpec))
 		if err != nil {
-			return spec, err
+			return deployment{}, err
 		}
 	}
 	err = spec.Validate()
 	if err != nil {
-		return spec, fmt.Errorf("deployment %s spec is invalid: %s", spec.Name, err)
+		return deployment{}, fmt.Errorf("deployment %s spec is invalid: %s", spec.Name, err)
 	}
 
-	saved := saveDeployment(spec, upsert)
+	dep, saved := saveDeploymentRollingUpdate(spec, rollingRestarts, upsert)
 	if !saved {
-		return spec, fmt.Errorf("deployment '%s' already exists", spec.Name)
+		return deployment{}, fmt.Errorf("deployment '%s' already exists", spec.Name)
 	}
 	pid, logPath, err := launchProcess(spec, false)
 	if err != nil {
-		deleteDeployment(spec.Name)
-		return spec, err
+		deleteDeployment(key)
+		return deployment{}, err
 	}
-	err = updateDeployment(spec, pid, logPath, false)
+	err = updateDeployment(key, spec, pid, logPath, false)
 	if err != nil {
 		// For this to happen, delete must finish first before launching,
 		// which is hard to imagine because start is asynchronous and delete is synchronous.
 		log.Printf("Failed to update pid after launching process, pid=%d", pid)
-		return spec, err
+		return dep, err
 	}
-	return spec, nil
+	return dep, nil
 }
 
 const yetisPortEnv = "YETIS_PORT"
@@ -162,8 +161,12 @@ func ListDeployment() ([]DeploymentInfo, error) {
 		if p.Spec.Proxy.Port > 0 {
 			portInfo = strconv.Itoa(p.Spec.Proxy.Port) + " to " + strconv.Itoa(p.Spec.LivenessProbe.Port())
 		}
+		displayName := p.Spec.Name
+		if p.Spec.Strategy.Type == common.RollingUpdate && p.RollingUpdateRestarts > 0 {
+			displayName = fmt.Sprintf("%s(%d)", displayName, p.RollingUpdateRestarts)
+		}
 		res = append(res, DeploymentInfo{
-			Name:         name,
+			Name:         displayName,
 			Status:       p.Status.String(),
 			Pid:          p.Pid,
 			Restarts:     p.Restarts,
@@ -200,12 +203,13 @@ func ageSince(t time.Time) string {
 }
 
 type DeploymentFullInfo struct {
-	Pid      int
-	Restarts int
-	Status   string
-	Age      string
-	LogPath  string
-	Spec     common.DeploymentSpec
+	Pid                   int
+	Restarts              int
+	Status                string
+	Age                   string
+	LogPath               string
+	RollingUpdateRestarts int
+	Spec                  common.DeploymentSpec
 }
 
 func GetDeployment(r fetch.Request[fetch.Empty]) (*DeploymentFullInfo, error) {
@@ -213,7 +217,7 @@ func GetDeployment(r fetch.Request[fetch.Empty]) (*DeploymentFullInfo, error) {
 	if name == "" {
 		return nil, fmt.Errorf("name can't be empty")
 	}
-	d, err := getDeploymentByRootName(name)
+	d, err := getDeploymentByName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -222,12 +226,13 @@ func GetDeployment(r fetch.Request[fetch.Empty]) (*DeploymentFullInfo, error) {
 
 func deploymentToInfo(p deployment) *DeploymentFullInfo {
 	return &DeploymentFullInfo{
-		Pid:      p.Pid,
-		Restarts: p.Restarts,
-		Status:   p.Status.String(),
-		Age:      ageSince(p.CreatedAt),
-		LogPath:  p.LogPath,
-		Spec:     p.Spec,
+		Pid:                   p.Pid,
+		Restarts:              p.Restarts,
+		RollingUpdateRestarts: p.RollingUpdateRestarts,
+		Status:                p.Status.String(),
+		Age:                   ageSince(p.CreatedAt),
+		LogPath:               p.LogPath,
+		Spec:                  p.Spec,
 	}
 }
 
@@ -237,24 +242,24 @@ func DeleteDeployment(r fetch.Request[fetch.Empty]) error {
 		return fmt.Errorf(`name can't be empty`)
 	}
 
-	d, err := getDeploymentByRootName(name)
+	d, err := getDeploymentByName(name)
 	if err != nil {
 		return err
 	}
 	name = d.Spec.Name
 
-	updateDeploymentStatus(d.Spec.Name, Terminating)
+	updateDeploymentStatus(d.key(), Terminating)
 
 	err = terminateProcess(r.Context, d.Pid)
 	if err != nil {
 		return err
 	}
 
-	err = deleteDeployment(d.Spec.Name)
+	err = deleteDeployment(d.key())
 	if err != nil {
 		log.Printf("Deployment was not deleted from bunt db '%s': %v", d.Spec.Name, err)
 	}
-	deleteLivenessCheck(d.Spec.Name)
+	deleteLivenessCheck(d.key())
 	if d.Spec.Proxy.Port > 0 {
 		err := proxy.DeletePortForwarding(d.Spec.Proxy.Port, d.Spec.LivenessProbe.Port())
 		if err != nil {
@@ -274,7 +279,7 @@ func RestartDeployment(r fetch.Request[fetch.Empty]) error {
 }
 
 func restartDeployment(ctx context.Context, name string, reapplySpec *common.DeploymentSpec) error {
-	oldDeployment, err := getDeploymentByRootName(name)
+	oldDeployment, err := getDeploymentByName(name)
 	if err != nil {
 		return err
 	}
@@ -288,32 +293,30 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		}
 	}
 
-	deleteLivenessCheck(name)
-	var newSpec common.DeploymentSpec
+	deleteLivenessCheck(oldDeployment.key())
 	if oldDeployment.Spec.Strategy.Type == common.RollingUpdate {
-		// todo reapplySpec for apply restart
 		applySpec := oldDeployment.Spec
 		if reapplySpec != nil {
 			applySpec = *reapplySpec
 		}
-		applySpec.Name = upgradeNameForRollingUpdate(oldDeployment.Spec.Name)
-		newSpec, err = startDeploymentWithEnv(applySpec, false, true)
+		newKey := deploymentKey{name: oldDeployment.Spec.Name, rollingUpdateRestarts: oldDeployment.RollingUpdateRestarts + 1}
+		newDep, err := startDeploymentWithEnv(applySpec, newKey.rollingUpdateRestarts, false, true)
 		if err != nil {
 			return fmt.Errorf("rastart failed: the new rolling deployment of '%s' failed to start: %s", oldDeployment.Spec.Name, err)
 		}
-		startLivenessCheck(newSpec)
+		startLivenessCheck(newDep.key(), newDep.Spec)
 		// check that the new deployment is healthy
 
-		duration := 10000*time.Millisecond + newSpec.LivenessProbe.InitialDelayDuration() + time.Duration(newSpec.LivenessProbe.FailureThreshold)*newSpec.LivenessProbe.PeriodDuration()
+		duration := 10000*time.Millisecond + newDep.Spec.LivenessProbe.InitialDelayDuration() + time.Duration(newDep.Spec.LivenessProbe.FailureThreshold)*newDep.Spec.LivenessProbe.PeriodDuration()
 		timeout := time.After(duration)
 	loop:
 		for {
 			select {
 			case <-timeout:
 				// don't delete, need to see what went wrong.
-				return fmt.Errorf("rastart failed: the new '%s' deployment isn't healthy: context deadline exceeded", newSpec.Name)
+				return fmt.Errorf("rastart failed: the new '%s' deployment isn't healthy: context deadline exceeded", newKey.String())
 			default:
-				depStatus, ok := getDeploymentStatus(newSpec.Name)
+				depStatus, ok := getDeploymentStatus(newKey)
 				if !ok {
 					// shouldn't happen
 					return fmt.Errorf("rastart failed: new '%s' deployment not found", oldDeployment.Spec.Name)
@@ -325,7 +328,7 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		}
 
 		// point to the new port
-		err := proxy.UpdatePortForwarding(newSpec.Proxy.Port, oldDeployment.Spec.LivenessProbe.Port(), newSpec.LivenessProbe.Port())
+		err = proxy.UpdatePortForwarding(newDep.Spec.Proxy.Port, oldDeployment.Spec.LivenessProbe.Port(), newDep.Spec.LivenessProbe.Port())
 		if err != nil {
 			return fmt.Errorf("started new deployment but failed to update proxy: %s", err)
 		}
@@ -334,7 +337,7 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		time.Sleep(50 * time.Millisecond)
 
 		// delete old deployment
-		err = DeleteDeployment(fetch.Request[fetch.Empty]{Context: ctx, PathValues: map[string]string{"name": oldDeployment.Spec.Name}})
+		err = DeleteDeployment(fetch.Request[fetch.Empty]{Context: ctx, PathValues: map[string]string{"name": oldDeployment.key().String()}})
 		if err != nil {
 			return fmt.Errorf("failed to delete old deployment '%s': %s", oldDeployment.Spec.Name, err)
 		}
@@ -348,48 +351,20 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		if reapplySpec != nil {
 			applySpec = *reapplySpec
 		}
-		newSpec, err = startDeploymentWithEnv(applySpec, true, true)
+		newDep, err := startDeploymentWithEnv(applySpec, 0, true, true)
 		if err != nil {
 			return fmt.Errorf("faield to start deployment: %s", err)
 		}
 
-		if newSpec.Proxy.Port > 0 {
-			err := proxy.UpdatePortForwarding(newSpec.Proxy.Port, oldDeployment.Spec.LivenessProbe.Port(), newSpec.LivenessProbe.Port())
+		if newDep.Spec.Proxy.Port > 0 {
+			err := proxy.UpdatePortForwarding(newDep.Spec.Proxy.Port, oldDeployment.Spec.LivenessProbe.Port(), newDep.Spec.LivenessProbe.Port())
 			if err != nil {
 				return fmt.Errorf("restarted deployment but failed to update proxy port: %s", err)
 			}
 		}
 
-		startLivenessCheck(newSpec)
+		startLivenessCheck(newDep.key(), newDep.Spec)
 	}
 
 	return nil
-}
-
-var rollingUpdatePattern = regexp.MustCompile(`^.*-(\d+)$`)
-
-func upgradeNameForRollingUpdate(oldName string) string {
-	matchPairs := rollingUpdatePattern.FindStringSubmatchIndex(oldName)
-	if len(matchPairs) < 1 {
-		return oldName + "-1"
-	}
-	idx := matchPairs[len(matchPairs)-2]
-	numStr := oldName[idx:]
-	num, err := strconv.Atoi(numStr)
-	if err != nil {
-		return oldName + "-1"
-	}
-
-	return oldName[:idx] + strconv.Itoa(num+1)
-}
-
-var rollingUpdateRootPattern = regexp.MustCompile(`^(.*)-\d+$`)
-
-func rootNameForRollingUpdate(name string) string {
-	matchPairs := rollingUpdateRootPattern.FindStringSubmatchIndex(name)
-	if len(matchPairs) < 1 {
-		return name
-	}
-	idx := matchPairs[len(matchPairs)-1]
-	return name[:idx]
 }

@@ -29,12 +29,13 @@ func initDB(dbFilePath string) func() error {
 }
 
 type deployment struct {
-	Pid       int                   `json:"pid"`
-	LogPath   string                `json:"log_path"`
-	Restarts  int                   `json:"restarts"`
-	Status    ProcessStatus         `json:"status"`
-	CreatedAt time.Time             `json:"created_at"`
-	Spec      common.DeploymentSpec `json:"spec"`
+	Pid                   int                   `json:"pid"`
+	LogPath               string                `json:"log_path"`
+	Restarts              int                   `json:"restarts"`
+	Status                ProcessStatus         `json:"status"`
+	CreatedAt             time.Time             `json:"created_at"`
+	Spec                  common.DeploymentSpec `json:"spec"`
+	RollingUpdateRestarts int                   `json:"rolling_update_restarts"`
 }
 
 func (d deployment) getPid() int {
@@ -45,14 +46,31 @@ func (d deployment) getPort() int {
 	return d.Spec.LivenessProbe.Port()
 }
 
-func (d deployment) key() string {
-	return depkey(d.Spec.Name)
+type deploymentKey struct {
+	name                  string
+	rollingUpdateRestarts int
+}
+
+func (key deploymentKey) String() string {
+	if key.rollingUpdateRestarts > 0 {
+		return fmt.Sprintf("%s-%d", key.name, key.rollingUpdateRestarts)
+	}
+	// number is completely omitted for Recreate strategy
+	return key.name
+}
+
+func (key deploymentKey) TableString() string {
+	return deploymentTable(key.String())
+}
+
+func (d deployment) key() deploymentKey {
+	return deploymentKey{name: d.Spec.Name, rollingUpdateRestarts: d.RollingUpdateRestarts}
 }
 
 func (d deployment) json() string {
 	res, err := json.Marshal(d)
 	if err != nil {
-		log.Fatal(err)
+		panic("failed to marshal deployment: " + err.Error())
 	}
 	return string(res)
 }
@@ -87,18 +105,23 @@ func (pc ProcessStatus) String() string {
 }
 
 func saveDeployment(s common.DeploymentSpec, upsert bool) bool {
-	dep := deployment{CreatedAt: time.Now(), Spec: s}
+	_, ok := saveDeploymentRollingUpdate(s, 0, upsert)
+	return ok
+}
+
+func saveDeploymentRollingUpdate(s common.DeploymentSpec, restarts int, upsert bool) (deployment, bool) {
+	dep := deployment{CreatedAt: time.Now(), Spec: s, RollingUpdateRestarts: restarts}
 
 	err := db.Update(func(tx *buntdb.Tx) error {
 		if !upsert {
-			_, err := tx.Get(dep.key())
+			_, err := tx.Get(dep.key().TableString())
 			if err == nil {
 				return fmt.Errorf("strict insert failed: deployment '%s' already exists", dep.Spec.Name)
 			} else if !errors.Is(err, buntdb.ErrNotFound) {
 				return err
 			}
 		}
-		_, _, err := tx.Set(dep.key(), dep.json(), nil)
+		_, _, err := tx.Set(dep.key().TableString(), dep.json(), nil)
 		return err
 	})
 
@@ -106,14 +129,16 @@ func saveDeployment(s common.DeploymentSpec, upsert bool) bool {
 		if !strings.HasPrefix(err.Error(), "strict insert failed") {
 			log.Println("saveDeployment failed with database error:", err)
 		}
-		return false
+		return deployment{}, false
 	}
 
-	return true
+	addKeyToNameIndex(dep.key())
+
+	return dep, true
 }
 
-func updateDeployment(s common.DeploymentSpec, pid int, logPath string, incRestarts bool) error {
-	return setDeployment(s.Name, func(d deployment) deployment {
+func updateDeployment(key deploymentKey, s common.DeploymentSpec, pid int, logPath string, incRestarts bool) error {
+	return setDeployment(key, func(d deployment) deployment {
 		d.Pid = pid
 		d.LogPath = logPath
 		if incRestarts {
@@ -124,19 +149,19 @@ func updateDeployment(s common.DeploymentSpec, pid int, logPath string, incResta
 	})
 }
 
-func updateDeploymentStatus(name string, status ProcessStatus) {
-	err := setDeployment(name, func(d deployment) deployment {
+func updateDeploymentStatus(key deploymentKey, status ProcessStatus) {
+	err := setDeployment(key, func(d deployment) deployment {
 		d.Status = status
 		return d
 	})
 	if err != nil {
-		log.Printf("Failed to update deployment status '%s': %s\n", name, err)
+		log.Printf("Failed to update deployment status '%s': %s\n", key.name, err)
 	}
 }
 
-func setDeployment(name string, apply func(d deployment) deployment) error {
+func setDeployment(key deploymentKey, apply func(d deployment) deployment) error {
 	err := db.Update(func(tx *buntdb.Tx) error {
-		data, err := tx.Get(depkey(name))
+		data, err := tx.Get(key.TableString())
 		if err != nil {
 			return err
 		}
@@ -145,19 +170,48 @@ func setDeployment(name string, apply func(d deployment) deployment) error {
 			return fmt.Errorf("failed to unmarshal deployment from buntdb: %v", err)
 		}
 		d = apply(d)
-		_, _, err = tx.Set(d.key(), d.json(), nil)
+		_, _, err = tx.Set(d.key().TableString(), d.json(), nil)
 		return err
 	})
 	if errors.Is(err, buntdb.ErrNotFound) {
-		return fmt.Errorf("deployment %s doesn't exist", name)
+		return fmt.Errorf("deployment %s doesn't exist", key.name)
 	}
 	return err
 }
 
-func getDeploymentByExactName(name string) (deployment, bool) {
+func deleteDeployment(key deploymentKey) error {
+	err := db.Update(func(tx *buntdb.Tx) error {
+		_, err := tx.Delete(key.TableString())
+		return err
+	})
+	if err == nil || errors.Is(err, buntdb.ErrNotFound) {
+		removeKeyFromNameIndex(key)
+	}
+	return err
+}
+
+func getDeployment(key deploymentKey) (deployment, error) {
 	var d deployment
 	err := db.View(func(tx *buntdb.Tx) error {
-		data, err := tx.Get(depkey(name))
+		data, err := tx.Get(key.TableString())
+		if err != nil {
+			return err
+		}
+		d, err = unmarshalDeployment(data)
+		if err != nil {
+			return err
+		}
+		return nil
+	})
+	return d, err
+}
+
+// Deprecated, use getDeployment,
+// key is in format of ("%s-%d", depname, counter)
+func getDeploymentByKeyString(key string) (deployment, bool) {
+	var d deployment
+	err := db.View(func(tx *buntdb.Tx) error {
+		data, err := tx.Get(deploymentTable(key))
 		if err != nil {
 			return err
 		}
@@ -170,50 +224,33 @@ func getDeploymentByExactName(name string) (deployment, bool) {
 	return d, err == nil
 }
 
-func getDeploymentByRootNameWithCount(rootName string) (deployment, int) {
-	var dep deployment
-	dep, found := getDeploymentByExactName(rootName)
-	if found {
-		return dep, 1
+func getDeploymentByName(name string) (deployment, error) {
+	keys := getKeysByDeploymentName(name)
+	if len(keys) == 1 {
+		return getDeployment(keys[0])
 	}
-
-	var foundCount int
-	// index could improve the speed
-	err := rangeDeployments(func(name string, d deployment) {
-		// todo the values could be unordered, so use counter and make sure its the highest
-		if rootName == rootNameForRollingUpdate(name) {
-			dep = d
-			foundCount++
-		}
-	})
-	if err != nil {
-		log.Printf("Failed to get deployment by root name from buntdb: %v", err)
-	}
-	return dep, foundCount
-}
-
-// During restarts with RollingUpdate, the name changes to add a number to the deployment.
-// This function ignores that number.
-func getDeploymentByRootName(name string) (deployment, error) {
-	dep, count := getDeploymentByRootNameWithCount(name)
-	if count == 0 {
-		return dep, fmt.Errorf("name '%s' doesn't exist", name)
-	}
-	if count > 1 {
-		var ok bool
-		dep, ok = getDeploymentByExactName(name)
+	if len(keys) > 1 {
+		dep, ok := getDeploymentByKeyString(name)
 		if !ok {
-			return dep, fmt.Errorf("found multiple deployments of '%s', none matched exactly the provided name", name)
+			available := make([]string, len(keys))
+			for i, key := range keys {
+				available[i] = key.String()
+			}
+			return deployment{}, fmt.Errorf("found multiple deployments of '%s', none matched exactly the provided name, available: %s", name, strings.Join(available, ","))
 		}
 		return dep, nil
 	}
-	return dep, nil
+	// fallback
+	if dep, ok := getDeploymentByKeyString(name); ok {
+		return dep, nil
+	}
+	return deployment{}, fmt.Errorf("deployment '%s' not found", name)
 }
 
-func getDeploymentStatus(name string) (ProcessStatus, bool) {
+func getDeploymentStatus(key deploymentKey) (ProcessStatus, bool) {
 	var dep deployment
 	err := db.View(func(tx *buntdb.Tx) error {
-		val, err := tx.Get(depkey(name))
+		val, err := tx.Get(key.TableString())
 		if err != nil {
 			return err
 		}
@@ -229,13 +266,6 @@ func getDeploymentStatus(name string) (ProcessStatus, bool) {
 	return dep.Status, true
 }
 
-func deleteDeployment(name string) error {
-	return db.Update(func(tx *buntdb.Tx) error {
-		_, err := tx.Delete(depkey(name))
-		return err
-	})
-}
-
 func rangeDeployments(f func(namenum string, p deployment)) error {
 	err := db.View(func(tx *buntdb.Tx) error {
 		err := tx.Ascend("", func(key, value string) bool {
@@ -244,7 +274,7 @@ func rangeDeployments(f func(namenum string, p deployment)) error {
 				log.Printf("Failed to unmarshal deployment from buntdb: %v ||| value=%s", err, value)
 				return true // continue iteration
 			}
-			f(depnameFromKey(key), dep)
+			f(untableKey(key), dep)
 			return true // continue iteration
 		})
 		return err
@@ -272,11 +302,11 @@ func deploymentsNum() int {
 	return num
 }
 
-func depkey(deploymentName string) string {
-	return fmt.Sprintf("deployment:%s", deploymentName)
+func deploymentTable(key string) string {
+	return fmt.Sprintf("deployment:%s", key)
 }
 
-func depnameFromKey(deploymentKey string) string {
+func untableKey(deploymentKey string) string {
 	length := len("deployment:")
 	if len(deploymentKey) <= length {
 		log.Println("Deployment key too short", deploymentKey)

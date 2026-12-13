@@ -13,16 +13,15 @@ import (
 // and after booting the service could start without failing, making
 // the engineer on duty think it is still down. However, it is better
 // to simply notify of the reboot.
-var alertStore = common.Map[string, bool]{}
+var alertStore = common.Map[deploymentKey, bool]{}
 
-func AlertFail(name string) error {
-	d, ok := getDeploymentByExactName(name)
-	if !ok {
-		err := fmt.Errorf("deployment %s not found", name)
-		log.Printf("AlertFail skipped: deployment %s not found\n", name)
+func AlertFail(key deploymentKey) error {
+	d, err := getDeployment(key)
+	if err != nil {
+		log.Printf("AlertFail skipped: deployment %s not found\n", key)
 		return err
 	}
-	_, loaded := alertStore.LoadOrStore(rootNameForRollingUpdate(name), true)
+	_, loaded := alertStore.LoadOrStore(key, true)
 	if loaded {
 		return fmt.Errorf("alert has already been sent")
 	}
@@ -40,16 +39,15 @@ func AlertFail(name string) error {
 	return nil
 }
 
-func AlertRecovery(name string) error {
-	_, loaded := alertStore.LoadAndDelete(rootNameForRollingUpdate(name))
+func AlertRecovery(key deploymentKey) error {
+	_, loaded := alertStore.LoadAndDelete(key)
 	if !loaded {
-		err := fmt.Errorf("alert not triggered for %s", name)
+		err := fmt.Errorf("alert not triggered for %s", key)
 		log.Printf("AlertRecovery skipped: %s\n", err)
 		return err
 	}
-	d, ok := getDeploymentByExactName(name)
-	if !ok {
-		err := fmt.Errorf("deployment %s not found", name)
+	d, err := getDeployment(key)
+	if err != nil {
 		log.Printf("AlertRecovery skipped: %s\n", err)
 		return err
 	}

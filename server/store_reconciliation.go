@@ -17,10 +17,11 @@ func reconcileDB() error {
 	if err != nil {
 		return fmt.Errorf("get deployments failed: %v", err)
 	}
+	var left []deployment
 	for _, d := range deployments {
 		err := verifyProcessIsRunning(d.Pid)
 		if err != nil {
-			deleteErr := deleteDeployment(d.Spec.Name)
+			deleteErr := deleteDeployment(d.key())
 			if deleteErr != nil {
 				return fmt.Errorf("failed to reconcile, delete deployment %s failed: %v\n", d.Spec.Name, deleteErr)
 			} else {
@@ -31,14 +32,19 @@ func reconcileDB() error {
 
 		err = verifyProcessHasTheSameCommand(d)
 		if err != nil {
-			deleteErr := deleteDeployment(d.Spec.Name)
+			deleteErr := deleteDeployment(d.key())
 			if deleteErr != nil {
 				return fmt.Errorf("failed to reconcile, delete deployment %s failed: %v\n", d.Spec.Name, deleteErr)
 			} else {
 				log.Printf("DB reconciliation: deployment %s has a different command (deleted from internal db): %s\n", d.Spec.Name, err)
 			}
 		}
+		left = append(left, d)
 		// todo pid could be reused, and the new process could contain the same command, add e.g. linux's starttime
+	}
+
+	for _, d := range left {
+		addKeyToNameIndex(d.key())
 	}
 	return nil
 }

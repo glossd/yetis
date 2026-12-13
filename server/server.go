@@ -62,7 +62,7 @@ func Run(configPath string) {
 			log.Fatalf("Failed to reconcile DB: could not get all deployments: %s\n", err)
 		}
 		for _, dep := range deps {
-			startLivenessCheck(dep.Spec)
+			startLivenessCheck(dep.key(), dep.Spec)
 		}
 	}
 
@@ -146,7 +146,7 @@ func deleteDeploymentsGracefully() {
 			defer cancel()
 			err := DeleteDeployment(fetch.Request[fetch.Empty]{
 				Context:    ctx,
-				PathValues: map[string]string{"name": d.Spec.Name},
+				PathValues: map[string]string{"name": d.key().String()},
 			})
 			if err == nil {
 				log.Println("Deleted deployment", d.Spec.Name)
