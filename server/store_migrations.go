@@ -10,6 +10,15 @@ import (
 )
 
 func runMigrations(oldVersion string) error {
+	res, err := common.CompareVersion(oldVersion, "v0.5.0")
+	if err != nil {
+		return fmt.Errorf("unsupported old version of Yetis: %s", oldVersion)
+	}
+	if res < 0 {
+		// persistence was introduced in v0.5.0
+		return nil
+	}
+
 	if res, err := common.CompareVersion(oldVersion, "v0.5.1"); err != nil && res == -1 {
 		err := addRollingUpdateRestartsToDeployments()
 		if err != nil {
@@ -48,10 +57,6 @@ func addRollingUpdateRestartsToDeployments() error {
 	}
 
 	for _, d := range deploymentsToUpdate {
-		err := deleteDeployment(d.key())
-		if err != nil {
-			log.Printf("AddRollingUpdateRestartsToDeployments: error deleting deployment: %v", err)
-		}
 		err = db.Update(func(tx *buntdb.Tx) error {
 			_, _, err := tx.Set(d.key().TableString(), d.json(), nil)
 			return err
