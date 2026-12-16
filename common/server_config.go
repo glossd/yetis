@@ -37,6 +37,10 @@ func (yc YetisConfig) WithDefaults() YetisConfig {
 	return yc
 }
 
+func (yc YetisConfig) IsDBinMemory() bool {
+	return yc.Dbdir == ""
+}
+
 type GlobalDeploymentConfig struct {
 	Username string
 }

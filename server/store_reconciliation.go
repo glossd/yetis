@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-func reconcileDB() error {
+func reconcileDB(oldVersion string) error {
 	if db == nil {
 		return fmt.Errorf("buntDB is not initialized")
 	}
@@ -20,7 +20,7 @@ func reconcileDB() error {
 	for _, d := range deployments {
 		err := verifyProcessIsRunning(d.Pid)
 		if err != nil {
-			deleteErr := deleteDeployment(d.Spec.Name)
+			deleteErr := deleteDeployment(d.key())
 			if deleteErr != nil {
 				return fmt.Errorf("failed to reconcile, delete deployment %s failed: %v\n", d.Spec.Name, deleteErr)
 			} else {
@@ -31,15 +31,23 @@ func reconcileDB() error {
 
 		err = verifyProcessHasTheSameCommand(d)
 		if err != nil {
-			deleteErr := deleteDeployment(d.Spec.Name)
+			deleteErr := deleteDeployment(d.key())
 			if deleteErr != nil {
 				return fmt.Errorf("failed to reconcile, delete deployment %s failed: %v\n", d.Spec.Name, deleteErr)
 			} else {
 				log.Printf("DB reconciliation: deployment %s has a different command (deleted from internal db): %s\n", d.Spec.Name, err)
+				continue
 			}
 		}
+		addKeyToNameIndex(d.key())
 		// todo pid could be reused, and the new process could contain the same command, add e.g. linux's starttime
 	}
+
+	err = runMigrations(oldVersion)
+	if err != nil {
+		return fmt.Errorf("DB migration failed, : %v\n", err)
+	}
+
 	return nil
 }
 

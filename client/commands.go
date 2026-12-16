@@ -44,7 +44,7 @@ type MailAlerting struct {
 	Password string
 }
 
-func StartBackground(pathToConfig string, skipQuestions bool) error {
+func StartBackground(pathToConfig, oldVersion string, skipQuestions bool) error {
 	if !unix.ExecutableExists("yetis") {
 		fmt.Println("yetis is not installed")
 	}
@@ -90,7 +90,12 @@ func StartBackground(pathToConfig string, skipQuestions bool) error {
 	if err != nil {
 		fmt.Println("Failed to open log file at", logFilePath, err)
 	}
-	cmd := exec.Command("nohup", "yetis", "run", "-f", pathToConfig)
+	command := []string{"yetis", "run", "-f", pathToConfig}
+	// todo remove once reaching v0.5.2 version, and update yetis-test download to v0.5.1 version
+	if TestType != "upgrade" {
+		command = append(command, "-o", oldVersion)
+	}
+	cmd := exec.Command("nohup", command...)
 	cmd.Stdout = file
 	cmd.Stderr = file
 	err = cmd.Start()
@@ -245,7 +250,7 @@ func Logs(name string, stream, previous bool) {
 		}
 		if previous {
 			var ok bool
-			path, ok = server.PreviousLogPath(path, r.Spec.Strategy.Type == common.RollingUpdate)
+			path, ok = server.PreviousLogPath(path)
 			if !ok {
 				log.Fatalf("Could not find previous log file for deployment %s\n", name)
 			}
@@ -335,12 +340,15 @@ loop:
 func Upgrade(version string) error {
 	serverClientVersionsWarning()
 
-	yetConf, err := fetch.Get[server.ConfigResponse]("/config")
+	oldYetConf, err := fetch.Get[server.ConfigResponse]("/config")
 	if err != nil {
 		return fmt.Errorf("error fetching Yetis server config: %v", err)
 	}
-	isDbInMemory := yetConf.Dbdir == ""
-	if isDbInMemory {
+	oldYetInfo, err := fetch.Get[server.InfoResponse]("/info")
+	if err != nil {
+		return fmt.Errorf("error fetching Yetis server info: %v", err)
+	}
+	if oldYetConf.IsDBinMemory() {
 		fmt.Println("Yetis server is running in-memory database, the deployments will be shut down.")
 		yes := unix.AskForConfirmation("Do you still want to proceed?")
 		if !yes {
@@ -411,7 +419,7 @@ func Upgrade(version string) error {
 	}
 
 	sig := syscall.SIGINT
-	if isDbInMemory {
+	if oldYetConf.IsDBinMemory() {
 		sig = syscall.SIGTERM
 	}
 	err = stopYetis(10*time.Second, sig, false)
@@ -420,7 +428,7 @@ func Upgrade(version string) error {
 	}
 	fmt.Println("Yetis server stopped...")
 
-	err = StartBackground(yetConf.ConfigPath, true)
+	err = StartBackground(oldYetConf.ConfigPath, oldYetInfo.Version, true)
 	if err != nil {
 		return fmt.Errorf("failed to restart Yetis server: %v", err)
 	}

@@ -62,7 +62,7 @@ func TestSaveDeployment(t *testing.T) {
 		if !saveDeployment(spec("a"), false) {
 			t.Fatal("expected save of a new deployment to succeed")
 		}
-		d, ok := getDeploymentByExactName("a")
+		d, ok := getDeploymentByKeyString("a")
 		if !ok {
 			t.Fatal("deployment not found after save")
 		}
@@ -90,14 +90,17 @@ func TestSaveDeployment(t *testing.T) {
 
 	t.Run("duplicate with upsert overwrites", func(t *testing.T) {
 		resetDeploymentStore(t)
-		saveDeployment(spec("a"), false)
-		if err := updateDeployment(spec("a"), 42, "/tmp/a.log", true); err != nil {
+		dep, err := saveDeploymentRollingUpdate(spec("a"), 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := updateDeployment(dep.key(), spec("a"), 42, "/tmp/a.log", true); err != nil {
 			t.Fatal(err)
 		}
 		if !saveDeployment(spec("a"), true) {
 			t.Fatal("expected upsert to return true")
 		}
-		d, _ := getDeploymentByExactName("a")
+		d, _ := getDeployment(dep.key())
 		// upsert replaces the whole record, so runtime info is reset
 		if d.Pid != 0 || d.LogPath != "" || d.Restarts != 0 {
 			t.Errorf("upsert should reset runtime fields, got pid=%d LogPath=%q Restarts=%d", d.Pid, d.LogPath, d.Restarts)
@@ -128,10 +131,10 @@ func TestSaveDeployment(t *testing.T) {
 func TestUpdateDeployment(t *testing.T) {
 	t.Run("missing deployment returns error", func(t *testing.T) {
 		resetDeploymentStore(t)
-		if err := updateDeployment(spec("nope"), 1, "/log", false); err == nil {
+		if err := updateDeployment(deploymentKey{name: "nope"}, spec("nope"), 1, "/log", false); err == nil {
 			t.Fatal("expected error for non-existent deployment")
 		}
-		if _, ok := getDeploymentByExactName("nope"); ok {
+		if _, ok := getDeploymentByKeyString("nope"); ok {
 			t.Error("failed update must not create the deployment")
 		}
 	})
@@ -139,10 +142,10 @@ func TestUpdateDeployment(t *testing.T) {
 	t.Run("sets pid, log path and Spec", func(t *testing.T) {
 		resetDeploymentStore(t)
 		saveDeployment(spec("a"), false)
-		if err := updateDeployment(spec("a"), 123, "/var/log/a.log", false); err != nil {
+		if err := updateDeployment(deploymentKey{name: "a"}, spec("a"), 123, "/var/log/a.log", false); err != nil {
 			t.Fatal(err)
 		}
-		d, _ := getDeploymentByExactName("a")
+		d, _ := getDeploymentByKeyString("a")
 		if d.Pid != 123 || d.getPid() != 123 {
 			t.Errorf("pid = %d, want 123", d.Pid)
 		}
@@ -157,10 +160,10 @@ func TestUpdateDeployment(t *testing.T) {
 	t.Run("increments Restarts only when asked", func(t *testing.T) {
 		resetDeploymentStore(t)
 		saveDeployment(spec("a"), false)
-		_ = updateDeployment(spec("a"), 1, "l", true)
-		_ = updateDeployment(spec("a"), 2, "l", true)
-		_ = updateDeployment(spec("a"), 3, "l", false)
-		d, _ := getDeploymentByExactName("a")
+		_ = updateDeployment(deploymentKey{name: "a"}, spec("a"), 1, "l", true)
+		_ = updateDeployment(deploymentKey{name: "a"}, spec("a"), 2, "l", true)
+		_ = updateDeployment(deploymentKey{name: "a"}, spec("a"), 3, "l", false)
+		d, _ := getDeploymentByKeyString("a")
 		if d.Restarts != 2 {
 			t.Errorf("Restarts = %d, want 2", d.Restarts)
 		}
@@ -172,10 +175,10 @@ func TestUpdateDeployment(t *testing.T) {
 	t.Run("preserves CreatedAt and Status", func(t *testing.T) {
 		resetDeploymentStore(t)
 		saveDeployment(spec("a"), false)
-		updateDeploymentStatus("a", Running)
-		before, _ := getDeploymentByExactName("a")
-		_ = updateDeployment(spec("a"), 9, "l", true)
-		after, _ := getDeploymentByExactName("a")
+		updateDeploymentStatus(deploymentKey{name: "a"}, Running)
+		before, _ := getDeploymentByKeyString("a")
+		_ = updateDeployment(deploymentKey{name: "a"}, spec("a"), 9, "l", true)
+		after, _ := getDeploymentByKeyString("a")
 		if !after.CreatedAt.Equal(before.CreatedAt) {
 			t.Error("CreatedAt changed on update")
 		}
@@ -190,8 +193,8 @@ func TestUpdateDeploymentStatus(t *testing.T) {
 		resetDeploymentStore(t)
 		saveDeployment(spec("a"), false)
 		for _, s := range []ProcessStatus{Running, Failed, Terminating} {
-			updateDeploymentStatus("a", s)
-			got, ok := getDeploymentStatus("a")
+			updateDeploymentStatus(deploymentKey{name: "a"}, s)
+			got, ok := getDeploymentStatus(deploymentKey{name: "a"})
 			if !ok || got != s {
 				t.Errorf("Status = %v (ok=%v), want %v", got, ok, s)
 			}
@@ -200,8 +203,8 @@ func TestUpdateDeploymentStatus(t *testing.T) {
 
 	t.Run("missing deployment is a no-op", func(t *testing.T) {
 		resetDeploymentStore(t)
-		updateDeploymentStatus("ghost", Running) // must not panic or create an entry
-		if _, ok := getDeploymentByExactName("ghost"); ok {
+		updateDeploymentStatus(deploymentKey{name: "ghost"}, Running) // must not panic or create an entry
+		if _, ok := getDeploymentByKeyString("ghost"); ok {
 			t.Error("Status update must not create a deployment")
 		}
 	})
@@ -210,7 +213,7 @@ func TestUpdateDeploymentStatus(t *testing.T) {
 func TestGetDeploymentStatus(t *testing.T) {
 	resetDeploymentStore(t)
 
-	status, ok := getDeploymentStatus("missing")
+	status, ok := getDeploymentStatus(deploymentKey{name: "missing"})
 	if ok {
 		t.Error("expected ok=false for missing deployment")
 	}
@@ -219,40 +222,34 @@ func TestGetDeploymentStatus(t *testing.T) {
 	}
 
 	saveDeployment(spec("a"), false)
-	updateDeploymentStatus("a", Failed)
-	status, ok = getDeploymentStatus("a")
+	updateDeploymentStatus(deploymentKey{name: "a"}, Failed)
+	status, ok = getDeploymentStatus(deploymentKey{name: "a"})
 	if !ok || status != Failed {
 		t.Errorf("got (%v, %v), want (Failed, true)", status, ok)
 	}
 }
 
-func TestGetDeploymentByRootName(t *testing.T) {
+func TestGetDeploymentNameIndex(t *testing.T) {
 	t.Run("exact match returns count 1", func(t *testing.T) {
 		resetDeploymentStore(t)
 		saveDeployment(spec("web"), false)
-		d, n := getDeploymentByRootNameWithCount("web")
-		if n != 1 {
-			t.Fatalf("count = %d, want 1", n)
+		keys := getKeysByDeploymentName("web")
+		if len(keys) != 1 {
+			t.Fatalf("count = %d, want 1", len(keys))
 		}
-		if d.Spec.Name != "web" {
-			t.Errorf("name = %q, want web", d.Spec.Name)
+		if keys[0].name != "web" {
+			t.Errorf("name = %q, want web", keys[0].name)
 		}
-	})
 
-	t.Run("no match returns count 0", func(t *testing.T) {
-		resetDeploymentStore(t)
-		saveDeployment(spec("web"), false)
-		_, n := getDeploymentByRootNameWithCount("db")
-		if n != 0 {
-			t.Errorf("count = %d, want 0", n)
-		}
+		assert(t, deleteDeployment(keys[0]), nil)
+		assert(t, len(getKeysByDeploymentName("web")), 0)
 	})
 
 	t.Run("empty store returns count 0", func(t *testing.T) {
 		resetDeploymentStore(t)
-		_, n := getDeploymentByRootNameWithCount("anything")
-		if n != 0 {
-			t.Errorf("count = %d, want 0", n)
+		keys := getKeysByDeploymentName("anything")
+		if len(keys) != 0 {
+			t.Errorf("count = %d, want 0", len(keys))
 		}
 	})
 }
@@ -262,15 +259,15 @@ func TestDeleteDeployment(t *testing.T) {
 	saveDeployment(spec("a"), false)
 	saveDeployment(spec("b"), false)
 
-	deleteDeployment("a")
-	if _, ok := getDeploymentByExactName("a"); ok {
+	deleteDeployment(deploymentKey{name: "a"})
+	if _, ok := getDeploymentByKeyString("a"); ok {
 		t.Error("a should be deleted")
 	}
-	if _, ok := getDeploymentByExactName("b"); !ok {
+	if _, ok := getDeploymentByKeyString("b"); !ok {
 		t.Error("b should be untouched")
 	}
 
-	deleteDeployment("does-not-exist") // must not panic
+	deleteDeployment(deploymentKey{name: "does-not-exist"}) // must not panic
 	if n := deploymentsNum(); n != 1 {
 		t.Errorf("deploymentsNum() = %d, want 1", n)
 	}
@@ -315,7 +312,7 @@ func TestDeploymentsNum(t *testing.T) {
 	if n := deploymentsNum(); n != 2 {
 		t.Errorf("got %d, want 2", n)
 	}
-	deleteDeployment("a")
+	deleteDeployment(deploymentKey{name: "a"})
 	if n := deploymentsNum(); n != 1 {
 		t.Errorf("after delete: got %d, want 1", n)
 	}
@@ -331,13 +328,66 @@ func TestConcurrentUpdatesAreSerialized(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = updateDeployment(spec("a"), 1, "l", true)
+			_ = updateDeployment(deploymentKey{name: "a"}, spec("a"), 1, "l", true)
 		}()
 	}
 	wg.Wait()
 
-	d, _ := getDeploymentByExactName("a")
+	d, _ := getDeploymentByKeyString("a")
 	if d.Restarts != workers {
 		t.Errorf("Restarts = %d, want %d (lost updates indicate a race)", d.Restarts, workers)
 	}
+}
+
+// ai, but seems useful
+func TestGetDeploymentByName(t *testing.T) {
+	t.Run("rolling key string resolves to the matching generation", func(t *testing.T) {
+		resetDeploymentStore(t)
+		if _, err := saveDeploymentRollingUpdate(spec("rollinglookup"), 0, false); err != nil {
+			t.Fatal("failed to save generation 0", err)
+		}
+		if _, err := saveDeploymentRollingUpdate(spec("rollinglookup"), 1, false); err != nil {
+			t.Fatal("failed to save generation 1", err)
+		}
+
+		d, err := getDeploymentByName("rollinglookup")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.RollingUpdateRestarts != 0 {
+			t.Errorf("root name: RollingUpdateRestarts = %d, want 0", d.RollingUpdateRestarts)
+		}
+
+		d, err = getDeploymentByName("rollinglookup-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.RollingUpdateRestarts != 1 {
+			t.Errorf("suffixed name: RollingUpdateRestarts = %d, want 1", d.RollingUpdateRestarts)
+		}
+	})
+
+	t.Run("root name resolves when only a rolling generation exists", func(t *testing.T) {
+		resetDeploymentStore(t)
+		if _, err := saveDeploymentRollingUpdate(spec("rollingonly"), 1, false); err != nil {
+			t.Fatal("failed to save generation 1", err)
+		}
+		for _, name := range []string{"rollingonly", "rollingonly-1"} {
+			d, err := getDeploymentByName(name)
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+				continue
+			}
+			if d.RollingUpdateRestarts != 1 {
+				t.Errorf("%s: RollingUpdateRestarts = %d, want 1", name, d.RollingUpdateRestarts)
+			}
+		}
+	})
+
+	t.Run("missing deployment returns error", func(t *testing.T) {
+		resetDeploymentStore(t)
+		if _, err := getDeploymentByName("rollingmissing-1"); err == nil {
+			t.Error("expected error for missing deployment")
+		}
+	})
 }

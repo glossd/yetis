@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// changed with go build ldflags during tests
-var TestType = ""
-
 func main() {
 	args := os.Args
 	if len(args) < 2 {
@@ -40,18 +37,29 @@ func main() {
 		client.Info()
 		fmt.Printf("Client: version=%s\n", common.YetisVersion)
 	case "run":
-		// starts Yetis server in the foreground
-		if len(args) == 2 {
-			server.Run("")
-			return
+		// starts Yetis server in the foreground, internal command used from the start command.
+		var path, oldVersion string
+
+		for i := 2; i < len(args); i++ {
+			switch {
+			case args[i] == "-f" && i+1 < len(args):
+				i++ // consume the filename
+				path = args[i]
+			case (args[i] == "-o") && i+1 < len(args):
+				i++ // consume the old version
+				oldVersion = args[i]
+			default:
+				printFlags("run",
+					Flag{Def: "-f FILENAME", Des: "path to the yetis config"},
+					Flag{Def: "-o OLDVERSION", Des: "version of yetis running before the upgrade, triggers DB migrations on startup"},
+				)
+				return
+			}
 		}
 
-		if len(args) != 4 || args[2] != "-f" {
-			printFlags("run", Flag{Def: "-f FILENAME", Des: "path to the yetis config"})
-			return
+		if err := server.RunFull(path, oldVersion); err != nil {
+			log.Fatalf("Yetis server failed: %v", err)
 		}
-
-		server.Run(args[3])
 	case "start":
 		var path string
 		var yes bool
@@ -72,7 +80,7 @@ func main() {
 			}
 		}
 
-		err := client.StartBackground(path, yes)
+		err := client.StartBackground(path, "", yes)
 		if err != nil {
 			log.Fatalf("Yetis start failed: %v", err)
 		}
