@@ -200,10 +200,13 @@ func getDeployment(key deploymentKey) (deployment, error) {
 		}
 		d, err = unmarshalDeployment(data)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to unmarshal deployment from buntdb: %v", err)
 		}
 		return nil
 	})
+	if err != nil && strings.HasPrefix(err.Error(), "failed to unmarshal deployment from buntdb") {
+		panic("getDeployment failed with unmarshalling error: " + err.Error())
+	}
 	return d, err
 }
 
@@ -249,18 +252,7 @@ func getDeploymentByName(name string) (deployment, error) {
 }
 
 func getDeploymentStatus(key deploymentKey) (ProcessStatus, bool) {
-	var dep deployment
-	err := db.View(func(tx *buntdb.Tx) error {
-		val, err := tx.Get(key.TableString())
-		if err != nil {
-			return err
-		}
-		dep, err = unmarshalDeployment(val)
-		if err != nil {
-			return err
-		}
-		return nil
-	})
+	dep, err := getDeployment(key)
 	if err != nil {
 		return Pending, false
 	}

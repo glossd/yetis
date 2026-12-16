@@ -10,16 +10,19 @@ import (
 )
 
 func runMigrations(oldVersion string) error {
+	if oldVersion == "" {
+		return nil
+	}
 	res, err := common.CompareVersion(oldVersion, "v0.5.0")
 	if err != nil {
-		return fmt.Errorf("unsupported old version of Yetis: %s", oldVersion)
+		return fmt.Errorf("unsupported old version %s of Yetis: %s", oldVersion, err)
 	}
 	if res < 0 {
 		// persistence was introduced in v0.5.0
 		return nil
 	}
 
-	if res, err := common.CompareVersion(oldVersion, "v0.5.1"); err != nil && res == -1 {
+	if res, err := common.CompareVersion(oldVersion, "v0.5.1"); err == nil && res == -1 {
 		err := addRollingUpdateRestartsToDeployments()
 		if err != nil {
 			return fmt.Errorf("addRollingUpdateRestartsToDeployments migration failure: %v", err)

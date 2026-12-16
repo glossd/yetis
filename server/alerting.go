@@ -13,7 +13,8 @@ import (
 // and after booting the service could start without failing, making
 // the engineer on duty think it is still down. However, it is better
 // to simply notify of the reboot.
-var alertStore = common.Map[deploymentKey, bool]{}
+// name of the deployment is used as a key, since restart can recover the deployment
+var alertStore = common.Map[string, bool]{}
 
 func AlertFail(key deploymentKey) error {
 	d, err := getDeployment(key)
@@ -21,7 +22,7 @@ func AlertFail(key deploymentKey) error {
 		log.Printf("AlertFail skipped: deployment %s not found\n", key)
 		return err
 	}
-	_, loaded := alertStore.LoadOrStore(key, true)
+	_, loaded := alertStore.LoadOrStore(key.name, true)
 	if loaded {
 		return fmt.Errorf("alert has already been sent")
 	}
@@ -40,7 +41,7 @@ func AlertFail(key deploymentKey) error {
 }
 
 func AlertRecovery(key deploymentKey) error {
-	_, loaded := alertStore.LoadAndDelete(key)
+	_, loaded := alertStore.LoadAndDelete(key.name)
 	if !loaded {
 		err := fmt.Errorf("alert not triggered for %s", key)
 		log.Printf("AlertRecovery skipped: %s\n", err)

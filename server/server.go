@@ -59,11 +59,11 @@ func RunFull(configPath, oldVersion string) error {
 	if yetisDbFile != "" {
 		err := reconcileDB(oldVersion)
 		if err != nil {
-			log.Fatalf("Failed to reconcile DB: %s\n", err)
+			panic(fmt.Sprintf("failed to reconcile DB: %s", err))
 		}
 		deps, err := getAllDeployments()
 		if err != nil {
-			log.Fatalf("Failed to reconcile DB: could not get all deployments: %s\n", err)
+			panic(fmt.Sprintf("failed to reconcile DB: could not get all deployments: %s", err))
 		}
 		for _, dep := range deps {
 			startLivenessCheck(dep.key(), dep.Spec)

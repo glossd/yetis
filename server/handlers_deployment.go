@@ -101,8 +101,8 @@ func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, ups
 	}
 	pid, logPath, err := launchProcess(spec, false)
 	if err != nil {
-		err := deleteDeployment(key)
-		if err != nil {
+		delErr := deleteDeployment(key)
+		if delErr != nil {
 			log.Printf("launchProcess failure, failed to delete deployment '%s': %s", spec.Name, err)
 		}
 		return deployment{}, err

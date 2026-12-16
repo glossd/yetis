@@ -36,6 +36,7 @@ func reconcileDB(oldVersion string) error {
 				return fmt.Errorf("failed to reconcile, delete deployment %s failed: %v\n", d.Spec.Name, deleteErr)
 			} else {
 				log.Printf("DB reconciliation: deployment %s has a different command (deleted from internal db): %s\n", d.Spec.Name, err)
+				continue
 			}
 		}
 		addKeyToNameIndex(d.key())

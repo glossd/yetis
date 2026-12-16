@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"errors"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/proxy"
+	"github.com/tidwall/buntdb"
 	"log"
 	"time"
 )
@@ -93,7 +95,7 @@ func deleteLivenessCheck(key deploymentKey) bool {
 type heartbeatResult int
 
 const (
-	dead = iota
+	dead = iota // releases the go routine for GC
 	tryAgain
 	alive
 )
@@ -101,9 +103,12 @@ const (
 func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 	dep, err := getDeployment(key)
 	if err != nil {
-		// todo have a separate tryGain for db failures
-		// release go routine for GC
-		return dead
+		if errors.Is(err, buntdb.ErrNotFound) {
+			return dead
+		} else {
+			log.Printf("heartbeat error: getDeployment: %v\n", err)
+			return tryAgain
+		}
 	}
 	if dep.Status == Terminating {
 		return alive
@@ -126,6 +131,17 @@ func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 	thresholdMap.Store(key, tsh)
 
 	if tsh.FailureCount >= dep.Spec.LivenessProbe.FailureThreshold {
+		// isPortOpen would wait LivenessProbe.PeriodDuration (by default 10 sec)
+		// getting the fresh version of the deployment.
+		dep, err = getDeployment(key)
+		if err != nil {
+			if errors.Is(err, buntdb.ErrNotFound) {
+				return dead
+			} else {
+				log.Printf("heartbeat error: getDeployment: %v\n", err)
+				return tryAgain
+			}
+		}
 		if dep.Restarts >= restartsLimit {
 			updateDeploymentStatus(dep.key(), Failed)
 			thresholdMap.Delete(dep.key())
