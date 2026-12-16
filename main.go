@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// changed with go build ldflags during tests
-var TestType = ""
-
 func main() {
 	args := os.Args
 	if len(args) < 2 {
@@ -40,7 +37,7 @@ func main() {
 		client.Info()
 		fmt.Printf("Client: version=%s\n", common.YetisVersion)
 	case "run":
-		// starts Yetis server in the foreground
+		// starts Yetis server in the foreground, internal command used from the start command.
 		var path, oldVersion string
 
 		for i := 2; i < len(args); i++ {
@@ -207,8 +204,6 @@ func printHelp() {
 	fmt.Printf(`The commands are:
 Server Commands:
 	start [-f FILENAME]     start Yetis server
-	run [-f FILENAME] [-v OLDVERSION]
-	                        start Yetis server in the foreground, OLDVERSION is the version before an upgrade
 	shutdown                terminate Yetis server
 	upgrade [-v VERSION]    upgrade Yetis server keeping the deployments running. VERSION defaults to latest.
 	info                    print server status

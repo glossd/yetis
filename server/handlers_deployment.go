@@ -95,20 +95,22 @@ func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, ups
 		return deployment{}, fmt.Errorf("deployment %s spec is invalid: %s", spec.Name, err)
 	}
 
-	dep, saved := saveDeploymentRollingUpdate(spec, rollingRestarts, upsert)
-	if !saved {
-		return deployment{}, fmt.Errorf("deployment '%s' already exists", spec.Name)
+	dep, err := saveDeploymentRollingUpdate(spec, rollingRestarts, upsert)
+	if err != nil {
+		return deployment{}, fmt.Errorf("saving deployment '%s': %s", spec.Name, err)
 	}
 	pid, logPath, err := launchProcess(spec, false)
 	if err != nil {
-		deleteDeployment(key)
+		err := deleteDeployment(key)
+		if err != nil {
+			log.Printf("launchProcess failure, failed to delete deployment '%s': %s", spec.Name, err)
+		}
 		return deployment{}, err
 	}
 	err = updateDeployment(key, spec, pid, logPath, false)
 	if err != nil {
-		// For this to happen, delete must finish first before launching,
-		// which is hard to imagine because start is asynchronous and delete is synchronous.
-		log.Printf("Failed to update pid after launching process, pid=%d", pid)
+		err := fmt.Errorf("deployment was launched, but Yetis failed to persist the update, deployment=%s, pid=%d : %v", key.name, pid, err)
+		log.Printf("Data corruption! %s\n", err.Error())
 		return dep, err
 	}
 	return dep, nil

@@ -104,12 +104,13 @@ func (pc ProcessStatus) String() string {
 	return processStatusMap[pc]
 }
 
+// Deprecated, use saveDeploymentRollingUpdate
 func saveDeployment(s common.DeploymentSpec, upsert bool) bool {
-	_, ok := saveDeploymentRollingUpdate(s, 0, upsert)
-	return ok
+	_, err := saveDeploymentRollingUpdate(s, 0, upsert)
+	return err == nil
 }
 
-func saveDeploymentRollingUpdate(s common.DeploymentSpec, restarts int, upsert bool) (deployment, bool) {
+func saveDeploymentRollingUpdate(s common.DeploymentSpec, restarts int, upsert bool) (deployment, error) {
 	dep := deployment{CreatedAt: time.Now(), Spec: s, RollingUpdateRestarts: restarts}
 
 	err := db.Update(func(tx *buntdb.Tx) error {
@@ -129,12 +130,12 @@ func saveDeploymentRollingUpdate(s common.DeploymentSpec, restarts int, upsert b
 		if !strings.HasPrefix(err.Error(), "strict insert failed") {
 			log.Println("saveDeployment failed with database error:", err)
 		}
-		return deployment{}, false
+		return deployment{}, err
 	}
 
 	addKeyToNameIndex(dep.key())
 
-	return dep, true
+	return dep, nil
 }
 
 func updateDeployment(key deploymentKey, s common.DeploymentSpec, pid int, logPath string, incRestarts bool) error {

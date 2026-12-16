@@ -348,8 +348,7 @@ func Upgrade(version string) error {
 	if err != nil {
 		return fmt.Errorf("error fetching Yetis server info: %v", err)
 	}
-	isDbInMemory := oldYetConf.Dbdir == ""
-	if isDbInMemory {
+	if oldYetConf.IsDBinMemory() {
 		fmt.Println("Yetis server is running in-memory database, the deployments will be shut down.")
 		yes := unix.AskForConfirmation("Do you still want to proceed?")
 		if !yes {
@@ -420,7 +419,7 @@ func Upgrade(version string) error {
 	}
 
 	sig := syscall.SIGINT
-	if isDbInMemory {
+	if oldYetConf.IsDBinMemory() {
 		sig = syscall.SIGTERM
 	}
 	err = stopYetis(10*time.Second, sig, false)

@@ -77,7 +77,7 @@ func TestSaveDeployment(t *testing.T) {
 		}
 	})
 
-	t.Run("duplicate without is rejected", func(t *testing.T) {
+	t.Run("duplicate without upsert is rejected", func(t *testing.T) {
 		resetDeploymentStore(t)
 		saveDeployment(spec("a"), false)
 		if saveDeployment(spec("a"), false) {
@@ -85,6 +85,25 @@ func TestSaveDeployment(t *testing.T) {
 		}
 		if n := deploymentsNum(); n != 1 {
 			t.Errorf("deploymentsNum() = %d, want 1", n)
+		}
+	})
+
+	t.Run("duplicate with upsert overwrites", func(t *testing.T) {
+		resetDeploymentStore(t)
+		dep, err := saveDeploymentRollingUpdate(spec("a"), 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := updateDeployment(dep.key(), spec("a"), 42, "/tmp/a.log", true); err != nil {
+			t.Fatal(err)
+		}
+		if !saveDeployment(spec("a"), true) {
+			t.Fatal("expected upsert to return true")
+		}
+		d, _ := getDeployment(dep.key())
+		// upsert replaces the whole record, so runtime info is reset
+		if d.Pid != 0 || d.LogPath != "" || d.Restarts != 0 {
+			t.Errorf("upsert should reset runtime fields, got pid=%d LogPath=%q Restarts=%d", d.Pid, d.LogPath, d.Restarts)
 		}
 	})
 
@@ -324,11 +343,11 @@ func TestConcurrentUpdatesAreSerialized(t *testing.T) {
 func TestGetDeploymentByName(t *testing.T) {
 	t.Run("rolling key string resolves to the matching generation", func(t *testing.T) {
 		resetDeploymentStore(t)
-		if _, ok := saveDeploymentRollingUpdate(spec("rollinglookup"), 0, false); !ok {
-			t.Fatal("failed to save generation 0")
+		if _, err := saveDeploymentRollingUpdate(spec("rollinglookup"), 0, false); err != nil {
+			t.Fatal("failed to save generation 0", err)
 		}
-		if _, ok := saveDeploymentRollingUpdate(spec("rollinglookup"), 1, false); !ok {
-			t.Fatal("failed to save generation 1")
+		if _, err := saveDeploymentRollingUpdate(spec("rollinglookup"), 1, false); err != nil {
+			t.Fatal("failed to save generation 1", err)
 		}
 
 		d, err := getDeploymentByName("rollinglookup")
@@ -350,8 +369,8 @@ func TestGetDeploymentByName(t *testing.T) {
 
 	t.Run("root name resolves when only a rolling generation exists", func(t *testing.T) {
 		resetDeploymentStore(t)
-		if _, ok := saveDeploymentRollingUpdate(spec("rollingonly"), 1, false); !ok {
-			t.Fatal("failed to save generation 1")
+		if _, err := saveDeploymentRollingUpdate(spec("rollingonly"), 1, false); err != nil {
+			t.Fatal("failed to save generation 1", err)
 		}
 		for _, name := range []string{"rollingonly", "rollingonly-1"} {
 			d, err := getDeploymentByName(name)

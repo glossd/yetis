@@ -126,27 +126,26 @@ func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 	thresholdMap.Store(key, tsh)
 
 	if tsh.FailureCount >= dep.Spec.LivenessProbe.FailureThreshold {
-		oldSpec := dep.Spec
 		if dep.Restarts >= restartsLimit {
 			updateDeploymentStatus(dep.key(), Failed)
 			thresholdMap.Delete(dep.key())
 			AlertFail(dep.key())
 			return tryAgain
 		}
-		log.Printf("Restarting '%s' deployment, failureThreshold was reached\n", oldSpec.Name)
+		log.Printf("Restarting '%s' deployment, failureThreshold was reached\n", dep.Spec.Name)
 		updateDeploymentStatus(dep.key(), Terminating)
-		ctx, cancelCtx := context.WithTimeout(context.Background(), oldSpec.LivenessProbe.PeriodDuration())
+		ctx, cancelCtx := context.WithTimeout(context.Background(), dep.Spec.LivenessProbe.PeriodDuration())
 		defer cancelCtx()
 		err := terminateProcess(ctx, dep.Pid)
 		if err != nil {
-			log.Printf("failed to terminate process, deployment=%s, pid=%d\n", oldSpec.Name, dep.Pid)
+			log.Printf("failed to terminate process, deployment=%s, pid=%d\n", dep.Spec.Name, dep.Pid)
 		} else {
-			log.Printf("terminated '%s' deployment, pid=%d\n", oldSpec.Name, dep.Pid)
+			log.Printf("terminated '%s' deployment, pid=%d\n", dep.Spec.Name, dep.Pid)
 		}
 
 		updateDeploymentStatus(dep.key(), Pending)
 
-		newSpec, err := setYetisPortEnv(oldSpec)
+		newSpec, err := setYetisPortEnv(dep.Spec)
 		if err != nil {
 			log.Printf("failed to set prot env for %s deployment: %s \n", dep.key(), err)
 			return alive
@@ -160,7 +159,7 @@ func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 		_ = updateDeployment(dep.key(), newSpec, pid, logPath, true)
 		thresholdMap.Delete(dep.key())
 		if newSpec.Proxy.Port > 0 {
-			err := proxy.UpdatePortForwarding(newSpec.Proxy.Port, oldSpec.LivenessProbe.Port(), newSpec.LivenessProbe.Port())
+			err := proxy.UpdatePortForwarding(newSpec.Proxy.Port, dep.Spec.LivenessProbe.Port(), newSpec.LivenessProbe.Port())
 			if err != nil {
 				log.Printf("Liveness restarted deployment, but failed to restart service: %s", err)
 			} else {

@@ -104,7 +104,7 @@ func TestRestart_RollingUpdate_ZeroDowntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	if firstDep.RollingUpdateRestarts != 0 {
-		t.Error("wrong rolling restart count", firstDep.RollingUpdateRestarts)
+		t.Error("expected zero rolling update restarts, got", firstDep.RollingUpdateRestarts)
 	}
 
 	var stop atomic.Bool
