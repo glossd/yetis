@@ -209,7 +209,7 @@ Server Commands:
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.
-	list [-w]               print a list the deployments
+	list [-w]               print the list the deployments
 	logs [-f | -p] NAME     print the logs of the selected deployment, -f follow, -p previous 
 	describe NAME           print a detailed description of the selected deployment
 	delete NAME             delete and terminate the selected deployment

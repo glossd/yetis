@@ -124,3 +124,10 @@ func readServerConfig(f io.Reader) (YetisConfig, error) {
 	}
 	return c, nil
 }
+
+// todo map[string]SecretEnv
+type SecretEnv struct {
+	Value string
+	// Value is only accessible to the deployment-name
+	ReservedFor string
+}

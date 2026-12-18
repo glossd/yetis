@@ -187,6 +187,9 @@ func DescribeDeployment(name string) {
 		buf.WriteString(fmt.Sprintf("Status: %s\n", r.Status))
 		buf.WriteString(fmt.Sprintf("Age: %s\n", r.Age))
 		buf.WriteString(fmt.Sprintf("Log Path: %s\n", r.LogPath))
+		if r.Spec.Strategy.Type == common.RollingUpdate {
+			buf.WriteString(fmt.Sprintf("Rolling Update Restarts: %s\n", r.RollingUpdateRestarts))
+		}
 		c, err := yaml.Marshal(r.Spec)
 		if err != nil {
 			panic("failed to marshal config" + err.Error())
