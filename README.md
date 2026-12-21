@@ -137,17 +137,20 @@ spec:
    - admin-api # deployment name which can access the secret.
    - business-api
   env:
-    DB_USERNAME: admin
-    DB_PASSWORD: s3cr3t!pass
+    - name: DB_USERNAME
+      value: admin
+    - name: DB_PASSWORD
+      value: s3cr3t!pass
 ```
 ### Commands
 ```
 Commands to manage secrets:
-	secret create NAME [-p] -e USER=admin   repeat -e flag to add multiple envs, -p to patch the existing
-	secret list                             print the list of all secrets 
-	secret delete NAME                      delete the secret by its name
-	secret describe NAME                    print the data contained in the selected secret
-	secret help                             list the available commands for the secrets   
+	secret create NAME -e USER=admin   repeat -e flag to add multiple envs
+	secret edit NAME                   edit the secrets in the terminal
+	secret delete NAME                 delete the secret by its name
+	secret describe NAME               print the data contained in the selected secret
+	secret list                        print the list of all secrets 
+	secret help                        list the available commands for the secrets   
 ```
 
 

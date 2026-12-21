@@ -188,7 +188,7 @@ func DescribeDeployment(name string) {
 		buf.WriteString(fmt.Sprintf("Age: %s\n", r.Age))
 		buf.WriteString(fmt.Sprintf("Log Path: %s\n", r.LogPath))
 		if r.Spec.Strategy.Type == common.RollingUpdate {
-			buf.WriteString(fmt.Sprintf("Rolling Update Restarts: %s\n", r.RollingUpdateRestarts))
+			buf.WriteString(fmt.Sprintf("Rolling Update Restarts: %d\n", r.RollingUpdateRestarts))
 		}
 		c, err := yaml.Marshal(r.Spec)
 		if err != nil {
@@ -224,6 +224,8 @@ func Apply(path string) []error {
 	var errs []error
 	for _, config := range configs {
 		switch config.Spec.Kind() {
+		case common.Secret:
+
 		case common.Deployment:
 			spec := config.Spec.(common.DeploymentSpec)
 			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec)

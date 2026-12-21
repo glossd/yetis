@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"github.com/glossd/yetis/common"
-	"github.com/tidwall/buntdb"
 	"log"
 	"strconv"
 	"strings"
@@ -60,10 +59,7 @@ func addRollingUpdateRestartsToDeployments() error {
 	}
 
 	for _, d := range deploymentsToUpdate {
-		err = db.Update(func(tx *buntdb.Tx) error {
-			_, _, err := tx.Set(d.key().TableString(), d.json(), nil)
-			return err
-		})
+		err := repo.Save(d, true)
 		if err != nil {
 			log.Printf("AddRollingUpdateRestartsToDeployments: error adding rolling update: %v", err)
 			continue

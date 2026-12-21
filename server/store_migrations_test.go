@@ -15,7 +15,7 @@ func TestMigrations_AddRollingUpdateRestartsToDeployments(t *testing.T) {
 
 	dep.Spec.Name = "old-2"
 
-	err = db.Update(func(tx *buntdb.Tx) error {
+	err = repo.GetDB().Update(func(tx *buntdb.Tx) error {
 		_, _, err := tx.Set(deploymentTable("old-2"), dep.json(), nil)
 		return err
 	})

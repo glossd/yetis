@@ -10,7 +10,7 @@ import (
 )
 
 func reconcileDB(oldVersion string) error {
-	if db == nil {
+	if repo == nil {
 		return fmt.Errorf("buntDB is not initialized")
 	}
 	deployments, err := getAllDeployments()

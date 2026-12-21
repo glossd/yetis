@@ -6,6 +6,7 @@ import (
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/common/unix"
+	"github.com/glossd/yetis/server/secrets"
 	"log"
 	"net/http"
 	"os"
@@ -85,6 +86,8 @@ func RunFull(configPath, oldVersion string) error {
 	mux.HandleFunc("POST /deployments", fetch.ToHandlerFunc(CreateOrRestartDeployment))
 	mux.HandleFunc("DELETE /deployments/{name}", fetch.ToHandlerFuncEmptyOut(DeleteDeployment))
 	mux.HandleFunc("PUT /deployments/{name}/restart", fetch.ToHandlerFuncEmptyOut(RestartDeployment))
+
+	secrets.ApplyHandlers(mux)
 
 	runWithGracefulShutDown(mux)
 	return nil
