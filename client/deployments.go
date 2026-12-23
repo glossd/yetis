@@ -225,7 +225,9 @@ func Apply(path string) []error {
 	for _, config := range configs {
 		switch config.Spec.Kind() {
 		case common.Secret:
-
+			spec := config.Spec.(common.SecretSpec)
+			err = UpsertSecret(spec.Name, spec.Access, spec.Env)
+			errs = append(errs, err)
 		case common.Deployment:
 			spec := config.Spec.(common.DeploymentSpec)
 			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec)

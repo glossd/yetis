@@ -71,12 +71,12 @@ func (d deployment) key() deploymentKey {
 	return deploymentKey{name: d.Spec.Name, rollingUpdateRestarts: d.RollingUpdateRestarts}
 }
 
-func (d deployment) json() string {
-	res, err := json.Marshal(d)
+func (d deployment) MustJSON() string {
+	res, err := d.Marshal()
 	if err != nil {
 		panic("failed to marshal deployment: " + err.Error())
 	}
-	return string(res)
+	return res
 }
 
 func (d deployment) Marshal() (string, error) {
@@ -87,15 +87,6 @@ func (d deployment) Marshal() (string, error) {
 	return string(res), nil
 }
 
-func unmarshalDeployment(data string) (deployment, error) {
-	var d deployment
-	err := json.Unmarshal([]byte(data), &d)
-	if err != nil {
-		return deployment{}, err
-	}
-	return d, nil
-}
-
 func (d deployment) Unmarshal(data string) (common.Entity, error) {
 	var e deployment
 	err := json.Unmarshal([]byte(data), &e)
@@ -103,10 +94,6 @@ func (d deployment) Unmarshal(data string) (common.Entity, error) {
 		return deployment{}, err
 	}
 	return e, nil
-}
-
-func (d deployment) Name() string {
-	return "deployment"
 }
 
 func (d deployment) KeyString() string {
@@ -232,14 +219,7 @@ func rangeDeployments(f func(namenum string, p deployment)) error {
 }
 
 func getAllDeployments() ([]deployment, error) {
-	var deps []deployment
-	err := rangeDeployments(func(name string, p deployment) {
-		deps = append(deps, p)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return deps, nil
+	return repo.GetAll()
 }
 
 func deploymentsNum() int {

@@ -11,7 +11,6 @@ import (
 var ErrInsertDuplicate = errors.New("insert failed: duplicate key with upsert disabled")
 
 type Entity interface {
-	Name() string
 	KeyString() string
 	Marshal() (string, error)
 	Unmarshal(data string) (Entity, error)
@@ -33,7 +32,7 @@ func (r *Repository[E]) Save(value E, upsert bool) error {
 	}
 	valString, err := value.Marshal()
 	if err != nil {
-		return fmt.Errorf("marshal failed %s to save in buntDB: %w", value.Name(), err)
+		return fmt.Errorf("marshal failed %s to save in buntDB: %w", r.table, err)
 	}
 	err = r.db.Update(func(tx *buntdb.Tx) error {
 		if !upsert {
@@ -97,8 +96,7 @@ func (r *Repository[E]) Update(key string, apply func(d E) E) error {
 		return err
 	})
 	if errors.Is(err, buntdb.ErrNotFound) {
-		var e E
-		return fmt.Errorf("%s %s doesn't exist: %w", e.Name(), key, err)
+		return fmt.Errorf("%s %s doesn't exist: %w", r.table, key, err)
 	}
 	return err
 }
@@ -108,7 +106,7 @@ func (r *Repository[E]) Range(f func(key string, e E)) error {
 		err := tx.Ascend("", func(key, value string) bool {
 			dep, err := r.unmarshal(value)
 			if err != nil {
-				log.Printf("Failed to unmarshal %s from buntdb: %v ||| value=%s", dep.Name(), err, value)
+				log.Printf("Failed to unmarshal %s from buntdb: %v ||| value=%s", r.table, err, value)
 				return true // continue iteration
 			}
 			f(r.untableKey(key), dep)
@@ -117,6 +115,17 @@ func (r *Repository[E]) Range(f func(key string, e E)) error {
 		return err
 	})
 	return err
+}
+
+func (r *Repository[E]) GetAll() ([]E, error) {
+	var es []E
+	err := r.Range(func(name string, e E) {
+		es = append(es, e)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return es, nil
 }
 
 func (r *Repository[E]) Length() (int, error) {
@@ -139,7 +148,7 @@ func (r *Repository[E]) unmarshal(data string) (E, error) {
 	}
 	p, err := e.Unmarshal(data)
 	if err != nil {
-		return e, fmt.Errorf("failed to unmarshal %s from buntdb: %v", e.Name(), err)
+		return e, fmt.Errorf("failed to unmarshal %s from buntdb: %v", r.table, err)
 	}
 	if v, ok := p.(E); ok {
 		e = v

@@ -78,7 +78,7 @@ Resources Commands:
 	delete NAME             delete and terminate the selected deployment
 	restart NAME            restart the selected deployment according to its strategy type 
 	help                    print the list of the commands
-	secret help             list the available commands for the secrets   
+	secret help             list the available commands to manage secrets   
 ```
 
 ## Process configuration
@@ -145,12 +145,12 @@ spec:
 ### Commands
 ```
 Commands to manage secrets:
-	secret create NAME -e USER=admin   repeat -e flag to add multiple envs
+	secret create NAME -e USER=admin   repeat -e flag to add multiple envs, repeat -a flag restrict access
 	secret edit NAME                   edit the secrets in the terminal
 	secret delete NAME                 delete the secret by its name
 	secret describe NAME               print the data contained in the selected secret
 	secret list                        print the list of all secrets 
-	secret help                        list the available commands for the secrets   
+	secret help                        list the available commands to manage secrets   
 ```
 
 

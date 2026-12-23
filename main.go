@@ -174,6 +174,10 @@ func main() {
 		}
 
 		client.Restart(os.Args[2])
+	case "secrets":
+		fallthrough
+	case "secret":
+		applySecretCommands(os.Args[1:])
 	case "help":
 		printHelp()
 	default:
@@ -215,5 +219,33 @@ Resources Commands:
 	delete NAME             delete and terminate the selected deployment
 	restart NAME            restart the selected deployment according to its strategy type 
 	help                    print the list of the commands
+	secret help             list the available commands to manage secrets
+`)
+}
+
+func applySecretCommands(args []string) {
+	if len(args) == 0 {
+		printSecretsHelp()
+	}
+
+	switch args[0] {
+	case "list":
+		client.ListSecrets()
+	case "help":
+		fallthrough
+	default:
+		printSecretsHelp()
+	}
+
+}
+
+func printSecretsHelp() {
+	fmt.Printf(`The commands to manage secrets are:
+	secret create NAME -e USER=admin   repeat -e flag to add multiple envs, repeat -a flag restrict access
+	secret edit NAME                   edit the secrets in the terminal
+	secret delete NAME                 delete the secret by its name
+	secret describe NAME               print the data contained in the selected secret
+	secret list                        print the list of all secrets 
+	secret help                        list the available commands to manage secrets  
 `)
 }

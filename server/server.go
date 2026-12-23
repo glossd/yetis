@@ -48,7 +48,7 @@ func RunFull(configPath, oldVersion string) error {
 	var yetisDbFile string
 	if serverConfig.Dbdir != "" {
 		if err := unix.MkDirIfNotExists(serverConfig.Dbdir); err != nil {
-			log.Fatalf("Server db directory %s: %s\n", serverConfig.Logdir, err)
+			log.Fatalf("Server db directory %s: %s\n", serverConfig.Dbdir, err)
 		}
 
 		yetisDbFile = filepath.Join(serverConfig.Dbdir, common.YetisDbFileName)
@@ -87,8 +87,14 @@ func RunFull(configPath, oldVersion string) error {
 	mux.HandleFunc("DELETE /deployments/{name}", fetch.ToHandlerFuncEmptyOut(DeleteDeployment))
 	mux.HandleFunc("PUT /deployments/{name}/restart", fetch.ToHandlerFuncEmptyOut(RestartDeployment))
 
-	secrets.ApplyHandlers(mux)
-
+	if serverConfig.SecureSocketdir != "" {
+		if err := unix.MkDirIfNotExists(serverConfig.SecureSocketdir); err != nil {
+			log.Fatalf("Server socket directory %s: %s\n", serverConfig.SecureSocketdir, err)
+		}
+		// By default, the endpoints of the Secrets are accessible only to root user.
+		socketFile := filepath.Join(serverConfig.SecureSocketdir, common.YetisSocketFileName)
+		go startHttpServerOverUnixSocket(socketFile, secrets.ApplyHandlers)
+	}
 	runWithGracefulShutDown(mux)
 	return nil
 }

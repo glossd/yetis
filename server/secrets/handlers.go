@@ -5,6 +5,7 @@ import (
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
 	"net/http"
+	"time"
 )
 
 func ApplyHandlers(mux *http.ServeMux) {
@@ -19,19 +20,26 @@ type SecretListInfo struct {
 }
 
 func ListSecrets() ([]SecretListInfo, error) {
-	panic("not implemented")
+	var res []SecretListInfo
+	err := repo.Range(func(key string, e Secret) {
+		res = append(res, SecretListInfo{Name: e.Spec.Name})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
-type SecretFullInfo struct {
-	Name string
-}
-
-func GetSecret(r fetch.Request[fetch.Empty]) (*SecretFullInfo, error) {
+func GetSecret(r fetch.Request[fetch.Empty]) (*Secret, error) {
 	name := r.PathValues["name"]
 	if name == "" {
 		return nil, fmt.Errorf("name can't be empty")
 	}
-	panic("not implemented")
+	s, err := repo.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 func DeleteSecret(r fetch.Request[fetch.Empty]) error {
@@ -39,13 +47,28 @@ func DeleteSecret(r fetch.Request[fetch.Empty]) error {
 	if name == "" {
 		return fmt.Errorf(`name can't be empty`)
 	}
-	panic("not implemented")
+	return repo.Delete(name)
 }
 
 type UpsertSecretResponse struct {
 	Existed bool
 }
 
-func UpsertSecret(r common.SecretSpec) (UpsertSecretResponse, error) {
-	panic("not implemented")
+func UpsertSecret(s common.SecretSpec) (*UpsertSecretResponse, error) {
+	// todo possible race condition
+	var existed bool
+	_, err := repo.Get(s.Name)
+	if err == nil {
+		existed = true
+	}
+	now := time.Now()
+	err = repo.Save(Secret{
+		Spec:      s,
+		UpdatedAt: now,
+		CreatedAt: now,
+	}, true)
+	if err != nil {
+		return nil, err
+	}
+	return &UpsertSecretResponse{Existed: existed}, nil
 }
