@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sigs.k8s.io/yaml"
 )
 
 func ListSecrets() {
@@ -25,6 +26,9 @@ func ListSecrets() {
 }
 
 func UpsertSecret(name string, access []string, envs []common.EnvVar) error {
+	if len(envs) == 0 {
+		log.Fatalf("No environment variables found for secret '%s'", name)
+	}
 	res, err := fetch.Put[secrets.UpsertSecretResponse]("/secrets", common.SecretSpec{
 		Name:   name,
 		Access: access,
@@ -39,6 +43,48 @@ func UpsertSecret(name string, access []string, envs []common.EnvVar) error {
 		fmt.Printf("Secret %s created\n", name)
 	}
 	return nil
+}
+
+func DescribeSecret(name string) {
+	serverClientVersionsWarning()
+	res, err := fetch.Get[string]("/secrets/" + name)
+	if err != nil {
+		log.Fatal(err)
+	} else {
+		fmt.Println(res)
+	}
+}
+
+func EditSecret(name string) {
+	res, err := fetch.Get[[]byte]("/secrets/" + name)
+	if err != nil {
+		log.Fatal(err)
+	}
+	yml, err := yaml.JSONToYAML(res)
+	if err != nil {
+		log.Fatal(err)
+	}
+	update := OpenInDefaultEditor(string(yml))
+	var s secrets.Secret
+	err = yaml.Unmarshal([]byte(update), &s)
+	if err != nil {
+		log.Fatal(err)
+	}
+	err = UpsertSecret(s.Spec.Name, s.Spec.Access, s.Spec.Env)
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func DeleteSecret(name string) error {
+	serverClientVersionsWarning()
+	_, err := fetch.Delete[fetch.Empty]("/secrets/" + name)
+	if err != nil {
+		log.Fatal(err)
+	} else {
+		fmt.Printf("Successfully deleted '%s' secret\n", name)
+	}
+	return err
 }
 
 // will set the transport layer over the secured unix socket.

@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -226,17 +227,98 @@ Resources Commands:
 func applySecretCommands(args []string) {
 	if len(args) == 0 {
 		printSecretsHelp()
+		return
 	}
 
 	switch args[0] {
 	case "list":
 		client.ListSecrets()
+	case "create":
+		createSecretCommand(args[1:])
+	case "edit":
+		editSecretCommand(args[1:])
+	case "delete":
+		deleteSecretCommand(args[1:])
+	case "describe":
+		describeSecretCommand(args[1:])
 	case "help":
 		fallthrough
 	default:
 		printSecretsHelp()
 	}
+}
 
+func createSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'create NAME -e KEY=VALUE [-e KEY=VALUE ...] [-a ACCESS ...]'")
+		printSecretsHelp()
+		return
+	}
+	name, access, envs := parseSecretCreateArgs(args)
+	if name == "" {
+		fmt.Println("missing secret name for create command")
+		printSecretsHelp()
+		return
+	}
+	if err := client.UpsertSecret(name, access, envs); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// ParseSecretCreateArgs parses -e KEY=VALUE and -a ACCESS flags for secret create.
+func parseSecretCreateArgs(args []string) (name string, access []string, envs []common.EnvVar) {
+	var i int
+	for i = 0; i < len(args); i++ {
+		switch args[i] {
+		case "-e":
+			if i+1 < len(args) {
+				parts := strings.SplitN(args[i+1], "=", 2)
+				if len(parts) == 2 {
+					envs = append(envs, common.EnvVar{Name: parts[0], Value: parts[1]})
+				}
+				i++
+			}
+		case "-a":
+			if i+1 < len(args) {
+				access = append(access, args[i+1])
+				i++
+			}
+		default:
+			name = args[i]
+			break
+		}
+	}
+	return
+}
+
+func editSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'edit NAME'")
+		printSecretsHelp()
+		return
+	}
+	name := args[0]
+	client.EditSecret(name)
+}
+
+func deleteSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'delete NAME'")
+		printSecretsHelp()
+		return
+	}
+	name := args[0]
+	client.DeleteSecret(name)
+}
+
+func describeSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'describe NAME'")
+		printSecretsHelp()
+		return
+	}
+	name := args[0]
+	client.DescribeSecret(name)
 }
 
 func printSecretsHelp() {
