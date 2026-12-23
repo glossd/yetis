@@ -35,6 +35,7 @@ type DeploymentSpec struct {
 	Strategy      DeploymentStrategy
 	LivenessProbe Probe `yaml:"livenessProbe"`
 	Env           []EnvVar
+	EnvFrom       []EnvSecret
 	Proxy         Proxy
 }
 
@@ -119,6 +120,10 @@ func (p Probe) PeriodDuration() time.Duration {
 type EnvVar struct {
 	Name  string
 	Value string
+}
+
+type EnvSecret struct {
+	Secret string
 }
 type DeploymentStrategy struct {
 	Type StrategyType

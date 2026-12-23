@@ -1,12 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/proxy"
+	"github.com/glossd/yetis/server/secrets"
 	"log"
 	"slices"
 	"strconv"
@@ -99,7 +101,13 @@ func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, ups
 	if err != nil {
 		return deployment{}, fmt.Errorf("saving deployment '%s': %s", spec.Name, err)
 	}
-	pid, logPath, err := launchProcess(spec, false)
+
+	allSecretEnvs, err := getAllSecretEnvs(dep.Spec)
+	if err != nil {
+		return deployment{}, fmt.Errorf("getting all secret envs: %s", err)
+	}
+	// todo also liveness check
+	pid, logPath, err := launchProcess(spec, false, allSecretEnvs)
 	if err != nil {
 		delErr := deleteDeployment(key)
 		if delErr != nil {
@@ -142,6 +150,37 @@ func setYetisPortEnv(c common.DeploymentSpec) (common.DeploymentSpec, error) {
 
 func isYetisPortUsed(c common.DeploymentSpec) bool {
 	return c.YetisPort() == c.LivenessProbe.TcpSocket.Port
+}
+
+func getAllSecretEnvs(depSpec common.DeploymentSpec) ([]byte, error) {
+	if len(depSpec.EnvFrom) == 0 {
+		return nil, nil
+	}
+
+	var allEnvs []common.EnvVar
+	// todo use socket
+	// todo create batch endpoint
+	for _, envFrom := range depSpec.EnvFrom {
+		r := fetch.Request[fetch.Empty]{}
+		r.PathValues = map[string]string{"name": envFrom.Secret}
+		s, err := secrets.GetSecret(r)
+		if err != nil {
+			return nil, fmt.Errorf("getting secret '%s': %s", depSpec.Name, err)
+		}
+		if !slices.Contains(s.Spec.Access, depSpec.Name) {
+			return nil, fmt.Errorf("deployment %s does not have access to secret %s", depSpec.Name, s.Spec.Name)
+		}
+		allEnvs = append(allEnvs, s.Spec.Env...)
+	}
+
+	var buffer bytes.Buffer
+	for _, env := range allEnvs {
+		buffer.WriteString(env.Name)
+		buffer.WriteString("=")
+		buffer.WriteString(env.Value)
+		buffer.WriteString("\n")
+	}
+	return buffer.Bytes(), nil
 }
 
 type DeploymentInfo struct {

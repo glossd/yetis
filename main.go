@@ -250,7 +250,7 @@ func applySecretCommands(args []string) {
 
 func createSecretCommand(args []string) {
 	if len(args) < 1 {
-		fmt.Println("expected command 'create NAME -e KEY=VALUE [-e KEY=VALUE ...] [-a ACCESS ...]'")
+		fmt.Println("expected command 'create NAME -e KEY=VALUE [-e KEY=VALUE ...] [-a deployment-name ...]'")
 		printSecretsHelp()
 		return
 	}
@@ -323,7 +323,7 @@ func describeSecretCommand(args []string) {
 
 func printSecretsHelp() {
 	fmt.Printf(`The commands to manage secrets are:
-	secret create NAME -e USER=admin   repeat -e flag to add multiple envs, repeat -a flag restrict access
+	secret create NAME -e USER=admin   repeat -e to add multiple envs, repeat -a to restrict access
 	secret edit NAME                   edit the secrets in the terminal
 	secret delete NAME                 delete the secret by its name
 	secret describe NAME               print the data contained in the selected secret

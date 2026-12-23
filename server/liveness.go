@@ -164,11 +164,17 @@ func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 		newSpec, err := setYetisPortEnv(dep.Spec)
 		if err != nil {
 			log.Printf("failed to set prot env for %s deployment: %s \n", dep.key(), err)
-			return alive
+			return tryAgain
 		}
 
 		_ = updateDeployment(dep.key(), newSpec, 0, "", false)
-		pid, logPath, err := launchProcess(newSpec, false)
+		allSecretEnvs, err := getAllSecretEnvs(newSpec)
+		if err != nil {
+			log.Printf("failed to get all secret envs for %s deployment: %s \n", dep.key(), err)
+			return tryAgain
+		}
+
+		pid, logPath, err := launchProcess(newSpec, false, allSecretEnvs)
 		if err != nil {
 			log.Printf("Liveness failed to restart deployment '%s': %s\n", newSpec.Name, err)
 		}

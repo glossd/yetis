@@ -40,7 +40,7 @@ func TestLogRotation(t *testing.T) {
 		LivenessProbe: common.Probe{TcpSocket: common.TcpSocket{Port: 1234}},
 		Logdir:        "./logrotation",
 	}
-	_, _, err = launchProcess(config, true)
+	_, _, err = launchProcess(config, true, nil)
 	assert(t, err, nil)
 	counter := getLogCounter("hello", "./logrotation")
 	assert(t, counter, 0)
@@ -48,11 +48,11 @@ func TestLogRotation(t *testing.T) {
 	_, ok := PreviousLogPath("./logrotation/hello.log")
 	assert(t, ok, false)
 
-	_, _, err = launchProcess(config, true)
+	_, _, err = launchProcess(config, true, nil)
 	assert(t, err, nil)
 	counter = getLogCounter("hello", "./logrotation")
 	assert(t, counter, 1)
-	_, _, err = launchProcess(config, true)
+	_, _, err = launchProcess(config, true, nil)
 	assert(t, err, nil)
 	counter = getLogCounter("hello", "./logrotation")
 	assert(t, counter, 2)
