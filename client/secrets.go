@@ -16,7 +16,7 @@ import (
 
 func ListSecrets() {
 	serverClientVersionsWarning()
-	list, err := fetch.Get[[]secrets.SecretListInfo]("/secrets", fetch.Config{Client: mustGetClient()})
+	list, err := fetch.Get[[]secrets.SecretListInfo]("/secrets", fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		log.Fatalf("Error fetching secrets: %v", err)
 	}
@@ -33,7 +33,7 @@ func UpsertSecret(name string, access []string, envs []common.EnvVar) error {
 		Name:   name,
 		Access: access,
 		Env:    envs,
-	}, fetch.Config{Client: mustGetClient()})
+	}, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		return fmt.Errorf("error creating secret: %v", err)
 	}
@@ -87,8 +87,8 @@ func DeleteSecret(name string) error {
 	return err
 }
 
-// will set the transport layer over the secured unix socket.
-func mustGetClient() *http.Client {
+// MustSocketClient will set the transport layer over the secured unix socket.
+func MustSocketClient() *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {

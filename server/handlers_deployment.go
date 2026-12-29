@@ -167,7 +167,7 @@ func getAllSecretEnvs(depSpec common.DeploymentSpec) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("getting secret '%s': %s", depSpec.Name, err)
 		}
-		if !slices.Contains(s.Spec.Access, depSpec.Name) {
+		if len(s.Spec.Access) > 0 && !slices.Contains(s.Spec.Access, depSpec.Name) {
 			return nil, fmt.Errorf("deployment %s does not have access to secret %s", depSpec.Name, s.Spec.Name)
 		}
 		allEnvs = append(allEnvs, s.Spec.Env...)

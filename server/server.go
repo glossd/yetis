@@ -83,18 +83,22 @@ func RunFull(configPath, oldVersion string) error {
 
 	mux.HandleFunc("GET /deployments", fetch.ToHandlerFuncEmptyIn(ListDeployment))
 	mux.HandleFunc("GET /deployments/{name}", fetch.ToHandlerFunc(GetDeployment))
-	mux.HandleFunc("POST /deployments", fetch.ToHandlerFunc(CreateOrRestartDeployment))
-	mux.HandleFunc("DELETE /deployments/{name}", fetch.ToHandlerFuncEmptyOut(DeleteDeployment))
-	mux.HandleFunc("PUT /deployments/{name}/restart", fetch.ToHandlerFuncEmptyOut(RestartDeployment))
-
-	if serverConfig.SecureSocketdir != "" {
-		if err := unix.MkDirIfNotExists(serverConfig.SecureSocketdir); err != nil {
-			log.Fatalf("Server socket directory %s: %s\n", serverConfig.SecureSocketdir, err)
-		}
-		// By default, the endpoints of the Secrets are accessible only to root user.
-		socketFile := filepath.Join(serverConfig.SecureSocketdir, common.YetisSocketFileName)
-		go startHttpServerOverUnixSocket(socketFile, secrets.ApplyHandlers)
+	if serverConfig.SecureSocketdir == "" {
+		log.Fatalf("Secure socket directory not specified")
 	}
+
+	if err := unix.MkDirIfNotExists(serverConfig.SecureSocketdir); err != nil {
+		log.Fatalf("Server socket directory %s: %s\n", serverConfig.SecureSocketdir, err)
+	}
+	// By default, the endpoints of secrets, and modifying deployments are accessible only to root user.
+	socketFile := filepath.Join(serverConfig.SecureSocketdir, common.YetisSocketFileName)
+	go startHttpServerOverUnixSocket(socketFile, func(mux *http.ServeMux) {
+		mux.HandleFunc("POST /deployments", fetch.ToHandlerFunc(CreateOrRestartDeployment))
+		mux.HandleFunc("DELETE /deployments/{name}", fetch.ToHandlerFuncEmptyOut(DeleteDeployment))
+		mux.HandleFunc("PUT /deployments/{name}/restart", fetch.ToHandlerFuncEmptyOut(RestartDeployment))
+		secrets.ApplyHandlers(mux)
+	})
+
 	runWithGracefulShutDown(mux)
 	return nil
 }

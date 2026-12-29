@@ -36,8 +36,11 @@ func (yc YetisConfig) WithDefaults() YetisConfig {
 		}
 	}
 
+	// for non-root users
+	if yc.SecureSocketdir == "" {
+		yc.SecureSocketdir = "/tmp"
+	}
 	if yc.Logdir == "" {
-		// for non-root users
 		yc.Logdir = "/tmp"
 	}
 

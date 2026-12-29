@@ -205,7 +205,7 @@ func GetDeployment(name string) (server.DeploymentFullInfo, error) {
 
 func DeleteDeployment(name string) error {
 	serverClientVersionsWarning()
-	_, err := fetch.Delete[fetch.Empty]("/deployments/" + name)
+	_, err := fetch.Delete[fetch.Empty]("/deployments/"+name, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		fmt.Println(err)
 	} else {
@@ -231,7 +231,7 @@ func Apply(path string) []error {
 			}
 		case common.Deployment:
 			spec := config.Spec.(common.DeploymentSpec)
-			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec)
+			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec, fetch.Config{Client: MustSocketClient()})
 			if err != nil {
 				errs = append(errs, err)
 				fmt.Printf("Failure applying %s deployment: %s\n", spec.Name, err)
@@ -274,7 +274,7 @@ func Logs(name string, stream, previous bool) {
 func Restart(name string) error {
 	// todo it might take a while, need to have a status
 	fmt.Println("Restarting deployment...")
-	_, err := fetch.Put[fetch.Empty]("/deployments/"+name+"/restart", nil)
+	_, err := fetch.Put[fetch.Empty]("/deployments/"+name+"/restart", nil, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		fmt.Println(err)
 	} else {
