@@ -6,6 +6,7 @@ import (
 	"github.com/tidwall/buntdb"
 	"log"
 	"reflect"
+	"strings"
 )
 
 var ErrInsertDuplicate = errors.New("insert failed: duplicate key with upsert disabled")
@@ -104,6 +105,9 @@ func (r *Repository[E]) Update(key string, apply func(d E) E) error {
 func (r *Repository[E]) Range(f func(key string, e E)) error {
 	err := r.db.View(func(tx *buntdb.Tx) error {
 		err := tx.Ascend("", func(key, value string) bool {
+			if !strings.HasPrefix(key, r.table) {
+				return true // continue iteration
+			}
 			dep, err := r.unmarshal(value)
 			if err != nil {
 				log.Printf("Failed to unmarshal %s from buntdb: %v ||| value=%s", r.table, err, value)

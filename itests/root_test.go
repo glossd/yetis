@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRoot_RunDeploymentFromYetisConfig(t *testing.T) {
@@ -66,9 +67,7 @@ func TestRoot_Upgrade(t *testing.T) {
 	skipIfNotRoot(t)
 
 	t.Run("should not upgrade to lesser or equal version", func(t *testing.T) {
-		go server.Run("")
-		t.Cleanup(server.Stop)
-		waitForServerToStart(t)
+		startServerAndWait(t)
 
 		err := client.Upgrade("v0.4.3")
 		if err == nil {
@@ -176,6 +175,40 @@ func moveFileAcrossFS(src, dst string) (err error) {
 		return err
 	}
 	return os.Remove(src)
+}
+
+func TestRoot_Secrets(t *testing.T) {
+	skipIfNotRoot(t)
+	startServerAndWait(t)
+
+	errs := client.Apply(pwd(t) + "/specs/secret-port-creds.yaml")
+	if len(errs) != 0 {
+		t.Fatalf("apply errors: %v", errs)
+	}
+
+	errs = client.Apply(pwd(t) + "/specs/secret-deployment.yaml")
+	if len(errs) != 0 {
+		t.Fatalf("apply errors: %v", errs)
+	}
+
+	checkDeploymentRunning(t, "secret-deployment")
+
+	if !common.IsPortOpenRetry(27003, 1*time.Millisecond, 50) {
+		t.Fatal("secret deployment hasn't started")
+	}
+}
+
+func startServerAndWait(t *testing.T) {
+	t.Helper()
+	go func() {
+		err := server.Run("")
+		if err != nil {
+			panic("Failed to start the server: " + err.Error())
+		}
+	}()
+	t.Cleanup(server.Stop)
+
+	waitForServerToStart(t)
 }
 
 func skipIfNotRoot(t *testing.T) {

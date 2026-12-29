@@ -106,7 +106,7 @@ spec:
     - name: MY_PORT
       value: $YETIS_PORT # pass the value of the environment variable to another one.
   envFrom:
-    - secret: db-creds
+    - secret: db-creds # pass envs from a secret in a file descriptor
   proxy:
     port: 8080 # Tells linux to forward from the specified port to $YETIS_PORT, allowing zero downtime restarts.
 ```
@@ -126,6 +126,7 @@ It's the same as in [Kubernetes](https://medium.com/@muppedaanvesh/rolling-updat
 To protect sensitive information, 
 it is recommended to run Yetis as root while specifying `deployment.username` in [Yetis Configuration](#yetis-server-configuration).
 Then only authorised deployments and the root user will be able to access them.
+The process can load the envs into its memory through the file descriptor 3.  
 
 ### Secrets Configuration
 applied with command `yetis apply -f`

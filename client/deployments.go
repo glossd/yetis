@@ -218,8 +218,7 @@ func Apply(path string) []error {
 	serverClientVersionsWarning()
 	configs, err := common.ReadConfigs(path)
 	if err != nil {
-		fmt.Println(err)
-		return nil
+		return []error{err}
 	}
 	var errs []error
 	for _, config := range configs {
@@ -227,7 +226,9 @@ func Apply(path string) []error {
 		case common.Secret:
 			spec := config.Spec.(common.SecretSpec)
 			err = UpsertSecret(spec.Name, spec.Access, spec.Env)
-			errs = append(errs, err)
+			if err != nil {
+				errs = append(errs, err)
+			}
 		case common.Deployment:
 			spec := config.Spec.(common.DeploymentSpec)
 			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec)

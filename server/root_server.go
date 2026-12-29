@@ -25,7 +25,7 @@ func startHttpServerOverUnixSocket(socketPath string, applyHandlers func(*http.S
 		Handler: mux,
 	}
 
-	log.Printf("Root-only HTTP server is listening on socket: %s", socketPath)
+	log.Printf("secondary HTTP server is listening on socket: %s", socketPath)
 	if err := server.Serve(listener); err != nil {
 		log.Printf("Error starting root-only HTTP server: %s\n", err)
 	}

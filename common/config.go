@@ -125,9 +125,9 @@ func unmarshal(input io.Reader) ([]Config, error) {
 		case Secret:
 			spec, err := unmarshalSpec[SecretSpec](c.Spec)
 			if err != nil {
-				return nil, fmt.Errorf("invalid deployment spec: %s", err)
+				return nil, fmt.Errorf("invalid secret spec: %s", err)
 			}
-			configs = append(configs, Config{Kind: Deployment, Spec: spec})
+			configs = append(configs, Config{Kind: Secret, Spec: spec})
 		case "":
 			fallthrough // backward compatibility
 		case Deployment:
