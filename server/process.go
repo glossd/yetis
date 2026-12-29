@@ -53,6 +53,10 @@ func launchProcessWithOut(c common.DeploymentSpec, w io.Writer, wait bool, allSe
 			return 0, fmt.Errorf("failed to run preCmd command: %s", err)
 		}
 		cmd := exec.Command("sh", "-c", c.PreCmd)
+		if w != nil {
+			cmd.Stdout = w
+			cmd.Stderr = w
+		}
 		cmd.Dir = c.Workdir
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: sysCreds}
 		err = cmd.Run()
