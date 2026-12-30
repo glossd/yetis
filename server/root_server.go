@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-func startHttpServerOverUnixSocket(socketPath string, applyHandlers func(*http.ServeMux)) {
+func startHttpServerOverUnixSocket(socketPath string, applyHandlers func(*http.ServeMux)) *http.Server {
 	// Remove any leftover socket file from a previous run so bind doesn't fail.
 	if err := os.Remove(socketPath); err != nil && !os.IsNotExist(err) {
 		log.Fatalf("Starting HTTP server over unix socket failed: remove socket failed: %s\n", err)
@@ -17,7 +17,6 @@ func startHttpServerOverUnixSocket(socketPath string, applyHandlers func(*http.S
 	if err != nil {
 		log.Fatalf("Starting HTTP server over unix socket failed: listen error: %s\n", err)
 	}
-	defer listener.Close()
 
 	mux := http.NewServeMux()
 	applyHandlers(mux)
@@ -26,7 +25,10 @@ func startHttpServerOverUnixSocket(socketPath string, applyHandlers func(*http.S
 	}
 
 	log.Printf("secondary HTTP server is listening on socket: %s", socketPath)
-	if err := server.Serve(listener); err != nil {
-		log.Fatalf("Error starting HTTP server over unix socket: %s\n", err)
-	}
+	go func() {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Error starting HTTP server over unix socket: %s\n", err)
+		}
+	}()
+	return server
 }

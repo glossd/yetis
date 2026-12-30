@@ -151,6 +151,7 @@ func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 		log.Printf("Restarting '%s' deployment, failureThreshold was reached\n", dep.Spec.Name)
 		allSecretEnvs, err := getAllSecretEnvs(dep.Spec)
 		if err != nil {
+			// todo sent dead if the secret doesn't exist or the access was removed.
 			log.Printf("Failed to get all secret envs for %s deployment: %s \n", dep.key(), err)
 			return tryAgain
 		}

@@ -96,13 +96,14 @@ func launchProcessWithOut(c common.DeploymentSpec, w io.Writer, wait bool, allSe
 	// safely pass secrets to the file descriptor
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		log.Fatal(err)
+		return 0, fmt.Errorf("failed to create pipe for fd3: %s", err)
 	}
 	defer pr.Close()
-	// limit 64KB
+	// limit 64KB,
+	// todo consider starting the child before streaming the payload and provide cancellation and cleanup for a child that does not read.
 	_, err = pw.Write(allSecretEnvs)
 	if err != nil {
-		log.Fatal(err)
+		return 0, fmt.Errorf("failed to write to the pipe fd3: %s", err)
 	}
 	pw.Close()
 	cmd.ExtraFiles = []*os.File{pr}

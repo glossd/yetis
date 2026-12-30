@@ -55,17 +55,25 @@ type UpsertSecretResponse struct {
 }
 
 func UpsertSecret(s common.SecretSpec) (*UpsertSecretResponse, error) {
-	// todo possible race condition
+	// todo race condition
 	var existed bool
-	_, err := repo.Get(s.Name)
+	old, err := repo.Get(s.Name)
 	if err == nil {
 		existed = true
 	}
+	err = s.Validate()
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
+	createdAt := now
+	if existed {
+		createdAt = old.CreatedAt
+	}
 	err = repo.Save(Secret{
 		Spec:      s,
 		UpdatedAt: now,
-		CreatedAt: now,
+		CreatedAt: createdAt,
 	}, true)
 	if err != nil {
 		return nil, err
