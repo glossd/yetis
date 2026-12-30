@@ -3,10 +3,12 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/proxy"
+	"github.com/glossd/yetis/server/secrets"
 	"log"
 	"slices"
 	"strconv"
@@ -81,6 +83,14 @@ func CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDep
 	return &CRDeploymentResponse{Existed: false}, nil
 }
 
+func NoSecrets_CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDeploymentResponse, error) {
+	spec := req.Body
+	if len(spec.EnvFrom) == 0 {
+		return CreateOrRestartDeployment(req)
+	}
+	return nil, fmt.Errorf("no secrets allowed on the unsecured endpoint")
+}
+
 func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, upsert, setYetisPort bool) (deployment, error) {
 	key := deploymentKey{name: spec.Name, rollingUpdateRestarts: rollingRestarts}
 	var err error
@@ -95,11 +105,18 @@ func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, ups
 		return deployment{}, fmt.Errorf("deployment %s spec is invalid: %s", spec.Name, err)
 	}
 
+	allSecretEnvs, err := getAllSecretEnvs(spec)
+	if err != nil {
+		return deployment{}, fmt.Errorf("getting all secret envs: %s", err)
+	}
+
 	dep, err := saveDeploymentRollingUpdate(spec, rollingRestarts, upsert)
 	if err != nil {
 		return deployment{}, fmt.Errorf("saving deployment '%s': %s", spec.Name, err)
 	}
-	pid, logPath, err := launchProcess(spec, false)
+
+	// todo also liveness check
+	pid, logPath, err := launchProcess(spec, false, allSecretEnvs)
 	if err != nil {
 		delErr := deleteDeployment(key)
 		if delErr != nil {
@@ -142,6 +159,37 @@ func setYetisPortEnv(c common.DeploymentSpec) (common.DeploymentSpec, error) {
 
 func isYetisPortUsed(c common.DeploymentSpec) bool {
 	return c.YetisPort() == c.LivenessProbe.TcpSocket.Port
+}
+
+func getAllSecretEnvs(depSpec common.DeploymentSpec) ([]byte, error) {
+	if len(depSpec.EnvFrom) == 0 {
+		return nil, nil
+	}
+
+	allEnvs := make(map[string]string)
+	// todo use socket
+	// todo create batch endpoint
+	for _, envFrom := range depSpec.EnvFrom {
+		r := fetch.Request[fetch.Empty]{}
+		r.PathValues = map[string]string{"name": envFrom.Secret}
+		s, err := secrets.GetSecret(r)
+		if err != nil {
+			return nil, fmt.Errorf("getting secret '%s': %s", envFrom.Secret, err)
+		}
+		if len(s.Spec.Access) > 0 && !slices.Contains(s.Spec.Access, depSpec.Name) {
+			return nil, fmt.Errorf("deployment %s does not have access to secret %s", depSpec.Name, s.Spec.Name)
+		}
+		for _, envVar := range s.Spec.Env {
+			allEnvs[envVar.Name] = envVar.Value
+		}
+	}
+
+	allEnvsBytes, err := json.Marshal(allEnvs)
+	if err != nil {
+		return nil, err
+	}
+	log.Println(string(allEnvsBytes))
+	return allEnvsBytes, nil
 }
 
 type DeploymentInfo struct {
@@ -295,7 +343,6 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		}
 	}
 
-	deleteLivenessCheck(oldDeployment.key())
 	if oldDeployment.Spec.Strategy.Type == common.RollingUpdate {
 		applySpec := oldDeployment.Spec
 		if reapplySpec != nil {
@@ -345,6 +392,7 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		}
 
 	} else {
+		deleteLivenessCheck(oldDeployment.key())
 		err := terminateProcess(ctx, oldDeployment.Pid)
 		if err != nil {
 			return fmt.Errorf("failed to terminate deployment's process: %s", err)

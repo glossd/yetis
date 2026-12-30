@@ -63,21 +63,22 @@ spec:
 Add flag `-w` to watch the updates
 ![](.github/yetis-list-w.gif)
 
-## Full list of commands
+## List of commands
 ```
 Server Commands:
 	start [-f FILENAME]     start Yetis server
 	shutdown                terminate Yetis server
-	upgrade [-v VERSION]    upgrades Yetis server keeping the deployments running. VERSION defaults to latest.
+	upgrade [-v VERSION]    upgrade Yetis server keeping the deployments running. VERSION defaults to latest.
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.
-	list [-w]               print a list the deployments
+	list [-w]               print the list the deployments
 	logs [-f | -p] NAME     print the logs of the selected deployment, -f follow, -p previous 
 	describe NAME           print a detailed description of the selected deployment
 	delete NAME             delete and terminate the selected deployment
 	restart NAME            restart the selected deployment according to its strategy type 
 	help                    print the list of the commands
+	secret help             list the available commands to manage secrets   
 ```
 
 ## Process configuration
@@ -104,6 +105,8 @@ spec:
       value: mellon
     - name: MY_PORT
       value: $YETIS_PORT # pass the value of the environment variable to another one.
+  envFrom:
+    - secret: db-creds # pass envs from a secret in a file descriptor
   proxy:
     port: 8080 # Tells linux to forward from the specified port to $YETIS_PORT, allowing zero downtime restarts.
 ```
@@ -118,6 +121,40 @@ For now, the probe only supports tcpSocket. Liveness also acts as Readiness and 
 then direct traffic to the new instance, and only then will terminate the old instance. The new deployment will have the name with an index i.e. frontend-1, frontend-2 and so on.  
 `Recreate` strategy: Yetis will wait for the termination of the old instance before starting a new one with the same name.
 It's the same as in [Kubernetes](https://medium.com/@muppedaanvesh/rolling-update-recreate-deployment-strategies-in-kubernetes-️-327b59f27202)
+
+## Secrets
+To protect sensitive information, 
+it is recommended to run Yetis as root while specifying `deployment.username` in [Yetis Configuration](#yetis-server-configuration).
+Then only authorised deployments and the root user will be able to access them.
+The process can load the envs into its memory through the file descriptor 3. 
+The envs will be in the json format `{"ENV_1":"value", "ENV_2": "value"}` combined from all the secrets.
+
+### Secrets Configuration
+applied with command `yetis apply -f`
+```yaml
+kind: Secret
+spec:
+  name: db-creds # Must be unique
+  access: # Optional. Will limit secret to certain deployments. Default access to all.
+   - admin-api # deployment name which can access the secret.
+   - business-api
+  env:
+    - name: DB_USERNAME
+      value: admin
+    - name: DB_PASSWORD
+      value: s3cr3t!pass
+```
+### Commands
+```
+Commands to manage secrets:
+	secret create NAME -e USER=admin   repeat -e flag to add multiple envs, repeat -a flag restrict access
+	secret edit NAME                   edit the secrets in the terminal
+	secret delete NAME                 delete the secret by its name
+	secret describe NAME               print the data contained in the selected secret
+	secret list                        print the list of all secrets 
+	secret help                        list the available commands to manage secrets   
+```
+
 
 ## Yetis Server Configuration
 Provide configuration when starting Yetis: `yetis start -f /path/to/config.yml`

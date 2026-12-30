@@ -21,7 +21,7 @@ func TestLaunchProcess_PassEnvVar(t *testing.T) {
 		Env:    []common.EnvVar{{Name: "YETIS_FOO", Value: "foo"}},
 	}
 	var buf = &bytes.Buffer{}
-	_, err := launchProcessWithOut(cfg, buf, true)
+	_, err := launchProcessWithOut(cfg, buf, true, nil)
 	if err != nil {
 		t.Error(err)
 	}
@@ -40,7 +40,7 @@ func TestLaunchProcess_PassJsonAsEnvVar(t *testing.T) {
 		Env:    []common.EnvVar{{Name: "YETIS_FOO", Value: jsonVal}},
 	}
 	var buf = &bytes.Buffer{}
-	_, err := launchProcessWithOut(cfg, buf, true)
+	_, err := launchProcessWithOut(cfg, buf, true, nil)
 	if err != nil {
 		t.Error(err)
 	}
@@ -59,7 +59,7 @@ func TestLaunchProcess_PassEnvVarWithSingleQuotes(t *testing.T) {
 		Env:    []common.EnvVar{{Name: "YETIS_FOO", Value: envVal}},
 	}
 	var buf = &bytes.Buffer{}
-	_, err := launchProcessWithOut(cfg, buf, true)
+	_, err := launchProcessWithOut(cfg, buf, true, nil)
 	if err != nil {
 		t.Error(err)
 	}
@@ -70,7 +70,7 @@ func TestLaunchProcess_PassEnvVarWithSingleQuotes(t *testing.T) {
 }
 
 func TestLaunchNonExistingExecutable(t *testing.T) {
-	_, _, err := launchProcess(common.DeploymentSpec{Name: "hello", Cmd: "bogus 4000", Logdir: "stdout"}, false)
+	_, _, err := launchProcess(common.DeploymentSpec{Name: "hello", Cmd: "bogus 4000", Logdir: "stdout"}, false, nil)
 	if err == nil {
 		t.Fatalf("expected error")
 	}

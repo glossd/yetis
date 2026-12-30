@@ -5,15 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"github.com/glossd/yetis/common"
+	"github.com/glossd/yetis/server/secrets"
 	"github.com/tidwall/buntdb"
 	"log"
 	"strings"
 	"time"
 )
 
-var db *buntdb.DB
+var repo *common.Repository[deployment]
 
 func initDB(dbFilePath string) func() error {
+	var db *buntdb.DB
 	var err error
 	if dbFilePath == "" {
 		log.Println("WARNING: No database path specified. Using in-memory setting.")
@@ -25,6 +27,8 @@ func initDB(dbFilePath string) func() error {
 	if err != nil {
 		log.Fatalf("Failed to initialize bunt database %s: %s\n", "at "+dbFilePath, err)
 	}
+	repo = common.NewRepository[deployment](db, "deployment")
+	secrets.InitDB(db)
 	return db.Close
 }
 
@@ -67,21 +71,33 @@ func (d deployment) key() deploymentKey {
 	return deploymentKey{name: d.Spec.Name, rollingUpdateRestarts: d.RollingUpdateRestarts}
 }
 
-func (d deployment) json() string {
-	res, err := json.Marshal(d)
+func (d deployment) MustJSON() string {
+	res, err := d.Marshal()
 	if err != nil {
 		panic("failed to marshal deployment: " + err.Error())
 	}
-	return string(res)
+	return res
 }
 
-func unmarshalDeployment(data string) (deployment, error) {
-	var d deployment
-	err := json.Unmarshal([]byte(data), &d)
+func (d deployment) Marshal() (string, error) {
+	res, err := json.Marshal(d)
+	if err != nil {
+		return "", err
+	}
+	return string(res), nil
+}
+
+func (d deployment) Unmarshal(data string) (common.Entity, error) {
+	var e deployment
+	err := json.Unmarshal([]byte(data), &e)
 	if err != nil {
 		return deployment{}, err
 	}
-	return d, nil
+	return e, nil
+}
+
+func (d deployment) KeyString() string {
+	return d.key().String()
 }
 
 type ProcessStatus int
@@ -113,24 +129,12 @@ func saveDeployment(s common.DeploymentSpec, upsert bool) bool {
 func saveDeploymentRollingUpdate(s common.DeploymentSpec, restarts int, upsert bool) (deployment, error) {
 	dep := deployment{CreatedAt: time.Now(), Spec: s, RollingUpdateRestarts: restarts}
 
-	err := db.Update(func(tx *buntdb.Tx) error {
-		if !upsert {
-			_, err := tx.Get(dep.key().TableString())
-			if err == nil {
-				return fmt.Errorf("strict insert failed: deployment '%s' already exists", dep.Spec.Name)
-			} else if !errors.Is(err, buntdb.ErrNotFound) {
-				return err
-			}
-		}
-		_, _, err := tx.Set(dep.key().TableString(), dep.json(), nil)
-		return err
-	})
-
+	err := repo.Save(dep, upsert)
 	if err != nil {
-		if !strings.HasPrefix(err.Error(), "strict insert failed") {
-			log.Println("saveDeployment failed with database error:", err)
+		if errors.Is(err, common.ErrInsertDuplicate) {
+			log.Println("try to upsert deployment with upsert disabled:", err)
 		}
-		return deployment{}, err
+		return dep, err
 	}
 
 	addKeyToNameIndex(dep.key())
@@ -139,7 +143,7 @@ func saveDeploymentRollingUpdate(s common.DeploymentSpec, restarts int, upsert b
 }
 
 func updateDeployment(key deploymentKey, s common.DeploymentSpec, pid int, logPath string, incRestarts bool) error {
-	return setDeployment(key, func(d deployment) deployment {
+	return repo.Update(key.String(), func(d deployment) deployment {
 		d.Pid = pid
 		d.LogPath = logPath
 		if incRestarts {
@@ -151,7 +155,7 @@ func updateDeployment(key deploymentKey, s common.DeploymentSpec, pid int, logPa
 }
 
 func updateDeploymentStatus(key deploymentKey, status ProcessStatus) {
-	err := setDeployment(key, func(d deployment) deployment {
+	err := repo.Update(key.String(), func(d deployment) deployment {
 		d.Status = status
 		return d
 	})
@@ -160,31 +164,8 @@ func updateDeploymentStatus(key deploymentKey, status ProcessStatus) {
 	}
 }
 
-func setDeployment(key deploymentKey, apply func(d deployment) deployment) error {
-	err := db.Update(func(tx *buntdb.Tx) error {
-		data, err := tx.Get(key.TableString())
-		if err != nil {
-			return err
-		}
-		d, err := unmarshalDeployment(data)
-		if err != nil {
-			return fmt.Errorf("failed to unmarshal deployment from buntdb: %v", err)
-		}
-		d = apply(d)
-		_, _, err = tx.Set(d.key().TableString(), d.json(), nil)
-		return err
-	})
-	if errors.Is(err, buntdb.ErrNotFound) {
-		return fmt.Errorf("deployment %s doesn't exist", key.name)
-	}
-	return err
-}
-
 func deleteDeployment(key deploymentKey) error {
-	err := db.Update(func(tx *buntdb.Tx) error {
-		_, err := tx.Delete(key.TableString())
-		return err
-	})
+	err := repo.Delete(key.String())
 	if err == nil || errors.Is(err, buntdb.ErrNotFound) {
 		removeKeyFromNameIndex(key)
 	}
@@ -192,39 +173,13 @@ func deleteDeployment(key deploymentKey) error {
 }
 
 func getDeployment(key deploymentKey) (deployment, error) {
-	var d deployment
-	err := db.View(func(tx *buntdb.Tx) error {
-		data, err := tx.Get(key.TableString())
-		if err != nil {
-			return err
-		}
-		d, err = unmarshalDeployment(data)
-		if err != nil {
-			return fmt.Errorf("failed to unmarshal deployment from buntdb: %v", err)
-		}
-		return nil
-	})
-	if err != nil && strings.HasPrefix(err.Error(), "failed to unmarshal deployment from buntdb") {
-		panic("getDeployment failed with unmarshalling error: " + err.Error())
-	}
-	return d, err
+	return repo.Get(key.String())
 }
 
 // Deprecated, use getDeployment,
 // key is in format of ("%s-%d", depname, counter)
 func getDeploymentByKeyString(key string) (deployment, bool) {
-	var d deployment
-	err := db.View(func(tx *buntdb.Tx) error {
-		data, err := tx.Get(deploymentTable(key))
-		if err != nil {
-			return err
-		}
-		d, err = unmarshalDeployment(data)
-		if err != nil {
-			return err
-		}
-		return nil
-	})
+	d, err := repo.Get(key)
 	return d, err == nil
 }
 
@@ -260,50 +215,18 @@ func getDeploymentStatus(key deploymentKey) (ProcessStatus, bool) {
 }
 
 func rangeDeployments(f func(namenum string, p deployment)) error {
-	err := db.View(func(tx *buntdb.Tx) error {
-		err := tx.Ascend("", func(key, value string) bool {
-			dep, err := unmarshalDeployment(value)
-			if err != nil {
-				log.Printf("Failed to unmarshal deployment from buntdb: %v ||| value=%s", err, value)
-				return true // continue iteration
-			}
-			f(untableKey(key), dep)
-			return true // continue iteration
-		})
-		return err
-	})
-	return err
+	return repo.Range(f)
 }
 
 func getAllDeployments() ([]deployment, error) {
-	var deps []deployment
-	err := rangeDeployments(func(name string, p deployment) {
-		deps = append(deps, p)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return deps, nil
+	return repo.GetAll()
 }
 
 func deploymentsNum() int {
-	var num int
-	db.View(func(tx *buntdb.Tx) error {
-		num, _ = tx.Len()
-		return nil
-	})
+	num, _ := repo.Length()
 	return num
 }
 
 func deploymentTable(key string) string {
 	return fmt.Sprintf("deployment:%s", key)
-}
-
-func untableKey(deploymentKey string) string {
-	length := len("deployment:")
-	if len(deploymentKey) <= length {
-		log.Println("Deployment key too short", deploymentKey)
-		return deploymentKey
-	}
-	return deploymentKey[length:]
 }

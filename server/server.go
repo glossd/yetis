@@ -6,6 +6,7 @@ import (
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/common/unix"
+	"github.com/glossd/yetis/server/secrets"
 	"log"
 	"net/http"
 	"os"
@@ -47,7 +48,7 @@ func RunFull(configPath, oldVersion string) error {
 	var yetisDbFile string
 	if serverConfig.Dbdir != "" {
 		if err := unix.MkDirIfNotExists(serverConfig.Dbdir); err != nil {
-			log.Fatalf("Server db directory %s: %s\n", serverConfig.Logdir, err)
+			log.Fatalf("Server db directory %s: %s\n", serverConfig.Dbdir, err)
 		}
 
 		yetisDbFile = filepath.Join(serverConfig.Dbdir, common.YetisDbFileName)
@@ -82,11 +83,25 @@ func RunFull(configPath, oldVersion string) error {
 
 	mux.HandleFunc("GET /deployments", fetch.ToHandlerFuncEmptyIn(ListDeployment))
 	mux.HandleFunc("GET /deployments/{name}", fetch.ToHandlerFunc(GetDeployment))
-	mux.HandleFunc("POST /deployments", fetch.ToHandlerFunc(CreateOrRestartDeployment))
-	mux.HandleFunc("DELETE /deployments/{name}", fetch.ToHandlerFuncEmptyOut(DeleteDeployment))
-	mux.HandleFunc("PUT /deployments/{name}/restart", fetch.ToHandlerFuncEmptyOut(RestartDeployment))
+	mux.HandleFunc("POST /deployments", fetch.ToHandlerFunc(NoSecrets_CreateOrRestartDeployment))
 
-	runWithGracefulShutDown(mux)
+	if serverConfig.SecureSocketdir == "" {
+		log.Fatalf("Secure socket directory not specified")
+	}
+
+	if err := unix.MkDirIfNotExists(serverConfig.SecureSocketdir); err != nil {
+		log.Fatalf("Server socket directory %s: %s\n", serverConfig.SecureSocketdir, err)
+	}
+	// By default, the endpoints of secrets, and modifying deployments are accessible only to root user.
+	socketFile := filepath.Join(serverConfig.SecureSocketdir, common.YetisSocketFileName)
+	unixServer := startHttpServerOverUnixSocket(socketFile, func(mux *http.ServeMux) {
+		mux.HandleFunc("POST /deployments", fetch.ToHandlerFunc(CreateOrRestartDeployment))
+		mux.HandleFunc("DELETE /deployments/{name}", fetch.ToHandlerFuncEmptyOut(DeleteDeployment))
+		mux.HandleFunc("PUT /deployments/{name}/restart", fetch.ToHandlerFuncEmptyOut(RestartDeployment))
+		secrets.ApplyHandlers(mux)
+	})
+
+	runWithGracefulShutDown(mux, unixServer)
 	return nil
 }
 
@@ -94,7 +109,7 @@ var quit = make(chan os.Signal)
 var finished = make(chan bool, 1)
 
 // https://github.com/gin-gonic/examples/blob/master/graceful-shutdown/graceful-shutdown/server.go
-func runWithGracefulShutDown(r *http.ServeMux) {
+func runWithGracefulShutDown(r *http.ServeMux, unixServer *http.Server) {
 	srv := &http.Server{
 		Addr:    fmt.Sprintf(":%d", YetisServerPort),
 		Handler: r,
@@ -119,8 +134,13 @@ func runWithGracefulShutDown(r *http.ServeMux) {
 		deleteDeploymentsGracefully()
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	if err := unixServer.Shutdown(ctx); err != nil {
+		log.Fatalf("Unix server force shutdown: %s", err)
+	}
+	ctx, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel2()
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Fatalf("Server force shutdown: %s", err)
 	}

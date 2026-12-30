@@ -16,8 +16,8 @@ func resetDeploymentStore(t *testing.T) {
 	t.Helper()
 	clear := func() {
 		// Close the current in-memory DB to release locks
-		if db != nil {
-			err := db.Close()
+		if repo != nil && repo.GetDB() != nil {
+			err := repo.GetDB().Close()
 			if err != nil {
 				t.Errorf("failed to close database: %s", err)
 			}
@@ -25,10 +25,12 @@ func resetDeploymentStore(t *testing.T) {
 
 		// Re-open a completely fresh, blank slate in-memory
 		var err error
-		db, err = buntdb.Open(":memory:")
+		db, err := buntdb.Open(":memory:")
 		if err != nil {
 			t.Fatal(err)
 		}
+
+		repo = common.NewRepository[deployment](db, "deployment")
 	}
 	clear()
 	t.Cleanup(clear)

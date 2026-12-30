@@ -5,7 +5,7 @@ go 1.23
 require sigs.k8s.io/yaml v1.4.0
 
 require (
-	github.com/glossd/fetch v1.0.1 // indirect
+	github.com/glossd/fetch v1.0.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/tidwall/btree v1.4.2 // indirect
 	github.com/tidwall/buntdb v1.4.0 // indirect

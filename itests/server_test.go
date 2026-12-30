@@ -104,7 +104,7 @@ func TestRestartThroughApply_RecreateStrategy(t *testing.T) {
 		Logdir:        "stdout",
 		LivenessProbe: common.Probe{TcpSocket: common.TcpSocket{Port: 27000}},
 		Env:           []common.EnvVar{{Name: "NEW_ENV", Value: "Hello World"}},
-	}.WithDefaults())
+	}.WithDefaults(), fetch.Config{Client: client.MustSocketClient()})
 	assert(t, err, nil)
 	assert(t, res.Existed, true)
 	d, err := client.GetDeployment("hello")
@@ -224,7 +224,7 @@ func TestReconcileDB(t *testing.T) {
 
 		dep2, err := client.GetDeployment("hello")
 		assert(t, err, nil)
-		
+
 		dep.Age = ""
 		dep2.Age = ""
 		if diff := cmp.Diff(dep, dep2); diff != "" {

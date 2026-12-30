@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -174,6 +175,10 @@ func main() {
 		}
 
 		client.Restart(os.Args[2])
+	case "secrets":
+		fallthrough
+	case "secret":
+		applySecretCommands(os.Args[2:])
 	case "help":
 		printHelp()
 	default:
@@ -209,11 +214,120 @@ Server Commands:
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.
-	list [-w]               print a list the deployments
+	list [-w]               print the list the deployments
 	logs [-f | -p] NAME     print the logs of the selected deployment, -f follow, -p previous 
 	describe NAME           print a detailed description of the selected deployment
 	delete NAME             delete and terminate the selected deployment
 	restart NAME            restart the selected deployment according to its strategy type 
 	help                    print the list of the commands
+	secret help             list the available commands to manage secrets
+`)
+}
+
+func applySecretCommands(args []string) {
+	if len(args) == 0 {
+		printSecretsHelp()
+		return
+	}
+
+	switch args[0] {
+	case "list":
+		client.ListSecrets()
+	case "create":
+		createSecretCommand(args[1:])
+	case "edit":
+		editSecretCommand(args[1:])
+	case "delete":
+		deleteSecretCommand(args[1:])
+	case "describe":
+		describeSecretCommand(args[1:])
+	case "help":
+		fallthrough
+	default:
+		printSecretsHelp()
+	}
+}
+
+func createSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'create NAME -e KEY=VALUE [-e KEY=VALUE ...] [-a deployment-name ...]'")
+		printSecretsHelp()
+		return
+	}
+	name, access, envs := parseSecretCreateArgs(args)
+	if name == "" {
+		fmt.Println("missing secret name for create command")
+		printSecretsHelp()
+		return
+	}
+	if err := client.UpsertSecret(name, access, envs); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// ParseSecretCreateArgs parses -e KEY=VALUE and -a ACCESS flags for secret create.
+func parseSecretCreateArgs(args []string) (name string, access []string, envs []common.EnvVar) {
+	var i int
+	for i = 0; i < len(args); i++ {
+		switch args[i] {
+		case "-e":
+			if i+1 < len(args) {
+				parts := strings.SplitN(args[i+1], "=", 2)
+				if len(parts) == 2 {
+					envs = append(envs, common.EnvVar{Name: parts[0], Value: parts[1]})
+				}
+				i++
+			}
+		case "-a":
+			if i+1 < len(args) {
+				access = append(access, args[i+1])
+				i++
+			}
+		default:
+			name = args[i]
+			break
+		}
+	}
+	return
+}
+
+func editSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'edit NAME'")
+		printSecretsHelp()
+		return
+	}
+	name := args[0]
+	client.EditSecret(name)
+}
+
+func deleteSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'delete NAME'")
+		printSecretsHelp()
+		return
+	}
+	name := args[0]
+	client.DeleteSecret(name)
+}
+
+func describeSecretCommand(args []string) {
+	if len(args) < 1 {
+		fmt.Println("expected command 'describe NAME'")
+		printSecretsHelp()
+		return
+	}
+	name := args[0]
+	client.DescribeSecret(name)
+}
+
+func printSecretsHelp() {
+	fmt.Printf(`The commands to manage secrets are:
+	secret create NAME -e USER=admin   repeat -e to add multiple envs, repeat -a to restrict access
+	secret edit NAME                   edit the secrets in the terminal
+	secret delete NAME                 delete the secret by its name
+	secret describe NAME               print the data contained in the selected secret
+	secret list                        print the list of all secrets 
+	secret help                        list the available commands to manage secrets  
 `)
 }

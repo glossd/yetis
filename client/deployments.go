@@ -187,6 +187,9 @@ func DescribeDeployment(name string) {
 		buf.WriteString(fmt.Sprintf("Status: %s\n", r.Status))
 		buf.WriteString(fmt.Sprintf("Age: %s\n", r.Age))
 		buf.WriteString(fmt.Sprintf("Log Path: %s\n", r.LogPath))
+		if r.Spec.Strategy.Type == common.RollingUpdate {
+			buf.WriteString(fmt.Sprintf("Rolling Update Restarts: %d\n", r.RollingUpdateRestarts))
+		}
 		c, err := yaml.Marshal(r.Spec)
 		if err != nil {
 			panic("failed to marshal config" + err.Error())
@@ -202,7 +205,7 @@ func GetDeployment(name string) (server.DeploymentFullInfo, error) {
 
 func DeleteDeployment(name string) error {
 	serverClientVersionsWarning()
-	_, err := fetch.Delete[fetch.Empty]("/deployments/" + name)
+	_, err := fetch.Delete[fetch.Empty]("/deployments/"+name, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		fmt.Println(err)
 	} else {
@@ -213,17 +216,26 @@ func DeleteDeployment(name string) error {
 
 func Apply(path string) []error {
 	serverClientVersionsWarning()
+	var errs []error
 	configs, err := common.ReadConfigs(path)
 	if err != nil {
-		fmt.Println(err)
-		return nil
+		errs = append(errs, err)
 	}
-	var errs []error
 	for _, config := range configs {
 		switch config.Spec.Kind() {
+		case common.Secret:
+			spec := config.Spec.(common.SecretSpec)
+			err = UpsertSecret(spec.Name, spec.Access, spec.Env)
+			if err != nil {
+				errs = append(errs, err)
+			}
 		case common.Deployment:
 			spec := config.Spec.(common.DeploymentSpec)
-			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec)
+			client := http.DefaultClient
+			if len(spec.EnvFrom) > 0 {
+				client = MustSocketClient()
+			}
+			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec, fetch.Config{Client: client})
 			if err != nil {
 				errs = append(errs, err)
 				fmt.Printf("Failure applying %s deployment: %s\n", spec.Name, err)
@@ -266,7 +278,7 @@ func Logs(name string, stream, previous bool) {
 func Restart(name string) error {
 	// todo it might take a while, need to have a status
 	fmt.Println("Restarting deployment...")
-	_, err := fetch.Put[fetch.Empty]("/deployments/"+name+"/restart", nil)
+	_, err := fetch.Put[fetch.Empty]("/deployments/"+name+"/restart", nil, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		fmt.Println(err)
 	} else {

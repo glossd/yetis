@@ -149,10 +149,17 @@ func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 			return tryAgain
 		}
 		log.Printf("Restarting '%s' deployment, failureThreshold was reached\n", dep.Spec.Name)
+		allSecretEnvs, err := getAllSecretEnvs(dep.Spec)
+		if err != nil {
+			// todo sent dead if the secret doesn't exist or the access was removed.
+			log.Printf("Failed to get all secret envs for %s deployment: %s \n", dep.key(), err)
+			return tryAgain
+		}
+
 		updateDeploymentStatus(dep.key(), Terminating)
 		ctx, cancelCtx := context.WithTimeout(context.Background(), dep.Spec.LivenessProbe.PeriodDuration())
 		defer cancelCtx()
-		err := terminateProcess(ctx, dep.Pid)
+		err = terminateProcess(ctx, dep.Pid)
 		if err != nil {
 			log.Printf("failed to terminate process, deployment=%s, pid=%d\n", dep.Spec.Name, dep.Pid)
 		} else {
@@ -164,11 +171,12 @@ func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
 		newSpec, err := setYetisPortEnv(dep.Spec)
 		if err != nil {
 			log.Printf("failed to set prot env for %s deployment: %s \n", dep.key(), err)
-			return alive
+			return tryAgain
 		}
 
 		_ = updateDeployment(dep.key(), newSpec, 0, "", false)
-		pid, logPath, err := launchProcess(newSpec, false)
+
+		pid, logPath, err := launchProcess(newSpec, false, allSecretEnvs)
 		if err != nil {
 			log.Printf("Liveness failed to restart deployment '%s': %s\n", newSpec.Name, err)
 		}

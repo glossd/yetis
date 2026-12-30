@@ -17,9 +17,9 @@ import (
 
 var mapOfLogFiles = common.Map[int, *os.File]{}
 
-func launchProcess(c common.DeploymentSpec, wait bool) (pid int, logPath string, err error) {
+func launchProcess(c common.DeploymentSpec, wait bool, allSecretEnvs []byte) (pid int, logPath string, err error) {
 	if c.Logdir == "stdout" {
-		pid, err = launchProcessWithOut(c, nil, wait)
+		pid, err = launchProcessWithOut(c, os.Stdout, wait, allSecretEnvs)
 		return pid, "stdout", err
 	} else {
 		logName := c.Name + "-" + strconv.Itoa(getLogCounter(c.Name, c.Logdir)+1) + ".log"
@@ -40,19 +40,23 @@ func launchProcess(c common.DeploymentSpec, wait bool) (pid int, logPath string,
 			}
 		}
 
-		pid, err = launchProcessWithOut(c, file, wait)
+		pid, err = launchProcessWithOut(c, file, wait, allSecretEnvs)
 		mapOfLogFiles.Store(pid, file)
 		return pid, fullPath, err
 	}
 }
 
-func launchProcessWithOut(c common.DeploymentSpec, w io.Writer, wait bool) (int, error) {
+func launchProcessWithOut(c common.DeploymentSpec, w io.Writer, wait bool, allSecretEnvs []byte) (int, error) {
 	if c.PreCmd != "" {
 		sysCreds, err := getSysCreds()
 		if err != nil {
 			return 0, fmt.Errorf("failed to run preCmd command: %s", err)
 		}
 		cmd := exec.Command("sh", "-c", c.PreCmd)
+		if w != nil {
+			cmd.Stdout = w
+			cmd.Stderr = w
+		}
 		cmd.Dir = c.Workdir
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: sysCreds}
 		err = cmd.Run()
@@ -70,31 +74,40 @@ func launchProcessWithOut(c common.DeploymentSpec, w io.Writer, wait bool) (int,
 		return 0, fmt.Errorf("failed to run cmd command: %s", err)
 	}
 
-	var ev strings.Builder
-	for i, envVar := range c.Env {
-		if i > 0 {
-			ev.WriteString(" ")
-		}
-		val := envVar.Value
-		if val == "$"+yetisPortEnv {
-			val = strconv.Itoa(c.YetisPort())
-		}
-		if strings.Contains(envVar.Value, "'") {
-			// escaping single quotes.
-			val = strings.ReplaceAll(val, "'", `'\''`)
-		}
-		ev.WriteString(fmt.Sprintf("%s='%s'", envVar.Name, val))
-	}
 	err = checkExecutable(c)
 	if err != nil {
 		return 0, err
 	}
-	shCmd := append([]string{"sh", "-c", ev.String() + " " + c.Cmd})
+	shCmd := splitArgs(c.Cmd)
 	cmd := exec.Command(shCmd[0], shCmd[1:]...)
 	if w != nil {
 		cmd.Stdout = w
 		cmd.Stderr = w
 	}
+	cmd.Env = os.Environ()
+	for _, envVar := range c.Env {
+		val := envVar.Value
+		if val == "$"+yetisPortEnv {
+			val = strconv.Itoa(c.YetisPort())
+		}
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", envVar.Name, val))
+	}
+
+	// safely pass secrets to the file descriptor
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return 0, fmt.Errorf("failed to create pipe for fd3: %s", err)
+	}
+	defer pr.Close()
+	// limit 64KB,
+	// todo consider starting the child before streaming the payload and provide cancellation and cleanup for a child that does not read.
+	_, err = pw.Write(allSecretEnvs)
+	if err != nil {
+		return 0, fmt.Errorf("failed to write to the pipe fd3: %s", err)
+	}
+	pw.Close()
+	cmd.ExtraFiles = []*os.File{pr}
+
 	cmd.Dir = c.Workdir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Credential: sysCreds}
 	if wait {
@@ -164,4 +177,35 @@ func getSysCreds() (*syscall.Credential, error) {
 		return nil, fmt.Errorf("couldn't get uid/gid of deployment user %s: %s", serverConfig.Deployment.Username, err)
 	}
 	return &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}, nil
+}
+
+// AI
+func splitArgs(cmd string) []string {
+	var args []string
+	var current strings.Builder
+	var quote rune
+
+	for _, r := range cmd {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				current.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == ' ' || r == '\t':
+			if current.Len() > 0 {
+				args = append(args, current.String())
+				current.Reset()
+			}
+		default:
+			current.WriteRune(r)
+		}
+	}
+	if current.Len() > 0 {
+		args = append(args, current.String())
+	}
+	return args
 }

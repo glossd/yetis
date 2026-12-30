@@ -12,12 +12,15 @@ import (
 const YetisDefaultDir = "/opt/yetis"
 const YetisLogFileName = "yetis.log"
 const YetisDbFileName = "yetis.db"
+const YetisSocketFileName = "yetis.sock"
 
 type YetisConfig struct {
-	Logdir     string
-	Dbdir      string
-	Deployment GlobalDeploymentConfig
-	Alerting   Alerting
+	Logdir string
+	Dbdir  string
+	// Potentially will allow to set the users its own linux owner. Undocumented intentionally.
+	SecureSocketdir string
+	Deployment      GlobalDeploymentConfig
+	Alerting        Alerting
 }
 
 func (yc YetisConfig) WithDefaults() YetisConfig {
@@ -28,12 +31,22 @@ func (yc YetisConfig) WithDefaults() YetisConfig {
 		if yc.Dbdir == "" {
 			yc.Dbdir = YetisDefaultDir
 		}
+		if yc.Dbdir == "in-memory" {
+			yc.Dbdir = ""
+		}
+		if yc.SecureSocketdir == "" {
+			yc.SecureSocketdir = YetisDefaultDir
+		}
 	}
 
+	// for non-root users
+	if yc.SecureSocketdir == "" {
+		yc.SecureSocketdir = "/tmp"
+	}
 	if yc.Logdir == "" {
-		// for non-root users
 		yc.Logdir = "/tmp"
 	}
+
 	return yc
 }
 
