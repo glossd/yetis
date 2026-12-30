@@ -1,11 +1,12 @@
 package main
 
 import (
-	"bufio"
+	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"os"
-	"strings"
 )
 
 func main() {
@@ -19,6 +20,7 @@ func main() {
 		panic(err)
 	}
 
+	fmt.Println(envVars)
 	port := envVars["SECRET_PORT"]
 
 	if port == "" {
@@ -35,28 +37,14 @@ func readEnvMapFromPipeFD() (map[string]string, error) {
 	}
 	defer pipeFile.Close()
 
-	envMap := make(map[string]string)
-	scanner := bufio.NewScanner(pipeFile)
-
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-
-		key, val, found := strings.Cut(line, "=")
-		if !found {
-			continue
-		}
-
-		key = strings.TrimSpace(key)
-		val = strings.Trim(strings.TrimSpace(val), `"'`)
-
-		envMap[key] = val
+	raw, err := io.ReadAll(pipeFile)
+	if err != nil {
+		log.Fatal("failed to read pipe:", err)
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, err
+	envMap := make(map[string]string)
+	if err := json.Unmarshal(raw, &envMap); err != nil {
+		log.Fatal("failed to decode JSON:", err)
 	}
 
 	return envMap, nil

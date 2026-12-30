@@ -232,7 +232,7 @@ func Apply(path string) []error {
 		case common.Deployment:
 			spec := config.Spec.(common.DeploymentSpec)
 			client := http.DefaultClient
-			if len(spec.EnvFrom) == 0 {
+			if len(spec.EnvFrom) > 0 {
 				client = MustSocketClient()
 			}
 			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec, fetch.Config{Client: client})

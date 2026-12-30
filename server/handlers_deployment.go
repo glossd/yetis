@@ -1,9 +1,9 @@
 package server
 
 import (
-	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
@@ -105,15 +105,16 @@ func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, ups
 		return deployment{}, fmt.Errorf("deployment %s spec is invalid: %s", spec.Name, err)
 	}
 
+	allSecretEnvs, err := getAllSecretEnvs(spec)
+	if err != nil {
+		return deployment{}, fmt.Errorf("getting all secret envs: %s", err)
+	}
+
 	dep, err := saveDeploymentRollingUpdate(spec, rollingRestarts, upsert)
 	if err != nil {
 		return deployment{}, fmt.Errorf("saving deployment '%s': %s", spec.Name, err)
 	}
 
-	allSecretEnvs, err := getAllSecretEnvs(dep.Spec)
-	if err != nil {
-		return deployment{}, fmt.Errorf("getting all secret envs: %s", err)
-	}
 	// todo also liveness check
 	pid, logPath, err := launchProcess(spec, false, allSecretEnvs)
 	if err != nil {
@@ -165,7 +166,7 @@ func getAllSecretEnvs(depSpec common.DeploymentSpec) ([]byte, error) {
 		return nil, nil
 	}
 
-	var allEnvs []common.EnvVar
+	allEnvs := make(map[string]string)
 	// todo use socket
 	// todo create batch endpoint
 	for _, envFrom := range depSpec.EnvFrom {
@@ -173,22 +174,22 @@ func getAllSecretEnvs(depSpec common.DeploymentSpec) ([]byte, error) {
 		r.PathValues = map[string]string{"name": envFrom.Secret}
 		s, err := secrets.GetSecret(r)
 		if err != nil {
-			return nil, fmt.Errorf("getting secret '%s': %s", depSpec.Name, err)
+			return nil, fmt.Errorf("getting secret '%s': %s", envFrom.Secret, err)
 		}
 		if len(s.Spec.Access) > 0 && !slices.Contains(s.Spec.Access, depSpec.Name) {
 			return nil, fmt.Errorf("deployment %s does not have access to secret %s", depSpec.Name, s.Spec.Name)
 		}
-		allEnvs = append(allEnvs, s.Spec.Env...)
+		for _, envVar := range s.Spec.Env {
+			allEnvs[envVar.Name] = envVar.Value
+		}
 	}
 
-	var buffer bytes.Buffer
-	for _, env := range allEnvs {
-		buffer.WriteString(env.Name)
-		buffer.WriteString("=")
-		buffer.WriteString(env.Value)
-		buffer.WriteString("\n")
+	allEnvsBytes, err := json.Marshal(allEnvs)
+	if err != nil {
+		return nil, err
 	}
-	return buffer.Bytes(), nil
+	log.Println(string(allEnvsBytes))
+	return allEnvsBytes, nil
 }
 
 type DeploymentInfo struct {
@@ -342,7 +343,6 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		}
 	}
 
-	deleteLivenessCheck(oldDeployment.key())
 	if oldDeployment.Spec.Strategy.Type == common.RollingUpdate {
 		applySpec := oldDeployment.Spec
 		if reapplySpec != nil {
@@ -392,6 +392,7 @@ func restartDeployment(ctx context.Context, name string, reapplySpec *common.Dep
 		}
 
 	} else {
+		deleteLivenessCheck(oldDeployment.key())
 		err := terminateProcess(ctx, oldDeployment.Pid)
 		if err != nil {
 			return fmt.Errorf("failed to terminate deployment's process: %s", err)

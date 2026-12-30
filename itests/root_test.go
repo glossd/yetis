@@ -67,7 +67,7 @@ func TestRoot_Upgrade(t *testing.T) {
 	skipIfNotRoot(t)
 
 	t.Run("should not upgrade to lesser or equal version", func(t *testing.T) {
-		startServerAndWait(t)
+		startServerAndWait(t, "")
 
 		err := client.Upgrade("v0.4.3")
 		if err == nil {
@@ -179,7 +179,7 @@ func moveFileAcrossFS(src, dst string) (err error) {
 
 func TestRoot_Secrets(t *testing.T) {
 	skipIfNotRoot(t)
-	startServerAndWait(t)
+	startServerAndWait(t, "./cfg/yetis-dbdir-in-memory.yaml")
 
 	errs := client.Apply(pwd(t) + "/specs/secret-port-creds.yaml")
 	if len(errs) != 0 {
@@ -198,10 +198,10 @@ func TestRoot_Secrets(t *testing.T) {
 	}
 }
 
-func startServerAndWait(t *testing.T) {
+func startServerAndWait(t *testing.T, configPath string) {
 	t.Helper()
 	go func() {
-		err := server.Run("")
+		err := server.Run(configPath)
 		if err != nil {
 			panic("Failed to start the server: " + err.Error())
 		}

@@ -133,16 +133,11 @@ func (r *Repository[E]) GetAll() ([]E, error) {
 }
 
 func (r *Repository[E]) Length() (int, error) {
-	var num int
-	r.db.View(func(tx *buntdb.Tx) error {
-		var err error
-		num, err = tx.Len()
-		if err != nil {
-			return err
-		}
-		return nil
-	})
-	return num, nil
+	es, err := r.GetAll()
+	if err != nil {
+		return 0, err
+	}
+	return len(es), nil
 }
 
 func (r *Repository[E]) unmarshal(data string) (E, error) {

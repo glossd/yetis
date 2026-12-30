@@ -31,6 +31,9 @@ func (yc YetisConfig) WithDefaults() YetisConfig {
 		if yc.Dbdir == "" {
 			yc.Dbdir = YetisDefaultDir
 		}
+		if yc.Dbdir == "in-memory" {
+			yc.Dbdir = ""
+		}
 		if yc.SecureSocketdir == "" {
 			yc.SecureSocketdir = YetisDefaultDir
 		}

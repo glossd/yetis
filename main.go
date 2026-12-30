@@ -178,7 +178,7 @@ func main() {
 	case "secrets":
 		fallthrough
 	case "secret":
-		applySecretCommands(os.Args[1:])
+		applySecretCommands(os.Args[2:])
 	case "help":
 		printHelp()
 	default:
