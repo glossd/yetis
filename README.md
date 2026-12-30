@@ -127,7 +127,8 @@ To protect sensitive information,
 it is recommended to run Yetis as root while specifying `deployment.username` in [Yetis Configuration](#yetis-server-configuration).
 Then only authorised deployments and the root user will be able to access them.
 The process can load the envs into its memory through the file descriptor 3. 
-The envs will be in the json format `{"ENV_1":"value", "ENV_2": "value"}` combined from all the secrets.
+The envs will be in the json format `{"ENV_1":"value", "ENV_2": "value"}` combined from all the secrets
+[examples](./examples/load-secrets).
 
 ### Secrets Configuration
 applied with command `yetis apply -f`

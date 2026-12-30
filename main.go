@@ -167,7 +167,13 @@ func main() {
 		}
 
 		path := os.Args[3]
-		client.Apply(path)
+		errs := client.Apply(path)
+		if len(errs) > 0 {
+			for _, err := range errs {
+				fmt.Println(err.Error())
+			}
+			os.Exit(1)
+		}
 	case "restart":
 		if len(os.Args) < 3 {
 			needName()
