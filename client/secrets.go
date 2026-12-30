@@ -55,17 +55,23 @@ func DescribeSecret(name string) {
 	}
 }
 
+type EditSecretStruct struct {
+	Spec common.SecretSpec
+}
+
 func EditSecret(name string) {
-	res, err := fetch.Get[[]byte]("/secrets/"+name, fetch.Config{Client: MustSocketClient()})
+	secret, err := fetch.Get[secrets.Secret]("/secrets/"+name, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		log.Fatal(err)
 	}
-	yml, err := yaml.JSONToYAML(res)
+
+	editS := EditSecretStruct{Spec: secret.Spec}
+	yml, err := yaml.Marshal(editS)
 	if err != nil {
 		log.Fatal(err)
 	}
 	update := OpenInDefaultEditor(string(yml))
-	var s secrets.Secret
+	var s EditSecretStruct
 	err = yaml.Unmarshal([]byte(update), &s)
 	if err != nil {
 		log.Fatal(err)
