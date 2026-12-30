@@ -83,6 +83,8 @@ func RunFull(configPath, oldVersion string) error {
 
 	mux.HandleFunc("GET /deployments", fetch.ToHandlerFuncEmptyIn(ListDeployment))
 	mux.HandleFunc("GET /deployments/{name}", fetch.ToHandlerFunc(GetDeployment))
+	mux.HandleFunc("POST /deployments", fetch.ToHandlerFunc(NoSecrets_CreateOrRestartDeployment))
+
 	if serverConfig.SecureSocketdir == "" {
 		log.Fatalf("Secure socket directory not specified")
 	}

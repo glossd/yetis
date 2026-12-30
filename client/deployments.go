@@ -216,11 +216,11 @@ func DeleteDeployment(name string) error {
 
 func Apply(path string) []error {
 	serverClientVersionsWarning()
+	var errs []error
 	configs, err := common.ReadConfigs(path)
 	if err != nil {
-		return []error{err}
+		errs = append(errs, err)
 	}
-	var errs []error
 	for _, config := range configs {
 		switch config.Spec.Kind() {
 		case common.Secret:
@@ -231,7 +231,11 @@ func Apply(path string) []error {
 			}
 		case common.Deployment:
 			spec := config.Spec.(common.DeploymentSpec)
-			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec, fetch.Config{Client: MustSocketClient()})
+			client := http.DefaultClient
+			if len(spec.EnvFrom) == 0 {
+				client = MustSocketClient()
+			}
+			res, err := fetch.Post[server.CRDeploymentResponse]("/deployments", spec, fetch.Config{Client: client})
 			if err != nil {
 				errs = append(errs, err)
 				fmt.Printf("Failure applying %s deployment: %s\n", spec.Name, err)

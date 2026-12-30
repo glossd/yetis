@@ -47,7 +47,7 @@ func UpsertSecret(name string, access []string, envs []common.EnvVar) error {
 
 func DescribeSecret(name string) {
 	serverClientVersionsWarning()
-	res, err := fetch.Get[string]("/secrets/" + name)
+	res, err := fetch.Get[string]("/secrets/"+name, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		log.Fatal(err)
 	} else {
@@ -56,7 +56,7 @@ func DescribeSecret(name string) {
 }
 
 func EditSecret(name string) {
-	res, err := fetch.Get[[]byte]("/secrets/" + name)
+	res, err := fetch.Get[[]byte]("/secrets/"+name, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func EditSecret(name string) {
 
 func DeleteSecret(name string) error {
 	serverClientVersionsWarning()
-	_, err := fetch.Delete[fetch.Empty]("/secrets/" + name)
+	_, err := fetch.Delete[fetch.Empty]("/secrets/"+name, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		log.Fatal(err)
 	} else {

@@ -83,6 +83,14 @@ func CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDep
 	return &CRDeploymentResponse{Existed: false}, nil
 }
 
+func NoSecrets_CreateOrRestartDeployment(req fetch.Request[common.DeploymentSpec]) (*CRDeploymentResponse, error) {
+	spec := req.Body
+	if len(spec.EnvFrom) == 0 {
+		return CreateOrRestartDeployment(req)
+	}
+	return nil, fmt.Errorf("no secrets allowed on the unsecured endpoint")
+}
+
 func startDeploymentWithEnv(spec common.DeploymentSpec, rollingRestarts int, upsert, setYetisPort bool) (deployment, error) {
 	key := deploymentKey{name: spec.Name, rollingUpdateRestarts: rollingRestarts}
 	var err error
