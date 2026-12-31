@@ -78,8 +78,9 @@ func RunFull(configPath, oldVersion string) error {
 			log.Println("fetch.Handler error", err)
 		},
 	})
-	mux.HandleFunc("GET /info", fetch.ToHandlerFunc(Info))
-	mux.HandleFunc("GET /config", fetch.ToHandlerFunc(Config))
+	mux.HandleFunc("GET /info", fetch.ToHandlerFuncEmptyIn(Info))
+	mux.HandleFunc("GET /config", fetch.ToHandlerFuncEmptyIn(Config))
+	mux.HandleFunc("GET /liveness", fetch.ToHandlerFuncEmptyIn(ListLiveness))
 
 	mux.HandleFunc("GET /deployments", fetch.ToHandlerFuncEmptyIn(ListDeployment))
 	mux.HandleFunc("GET /deployments/{name}", fetch.ToHandlerFunc(GetDeployment))
@@ -190,7 +191,7 @@ type InfoResponse struct {
 	NumberOfDeployments int
 }
 
-func Info(_ fetch.Empty) (*InfoResponse, error) {
+func Info() (*InfoResponse, error) {
 	return &InfoResponse{
 		Version:             common.YetisVersion,
 		NumberOfDeployments: deploymentsNum(),
@@ -202,7 +203,7 @@ type ConfigResponse struct {
 	common.YetisConfig
 }
 
-func Config(_ fetch.Empty) (*ConfigResponse, error) {
+func Config() (*ConfigResponse, error) {
 	var copyServerConfig common.YetisConfig
 	copyServerConfig = serverConfig
 	copyServerConfig.Alerting.Mail = common.Mail{}

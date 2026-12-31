@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/common"
@@ -91,10 +92,7 @@ func StartBackground(pathToConfig, oldVersion string, skipQuestions bool) error 
 		fmt.Println("Failed to open log file at", logFilePath, err)
 	}
 	command := []string{"yetis", "run", "-f", pathToConfig}
-	// todo remove once reaching v0.5.2 version, and update yetis-test download to v0.5.1 version
-	if TestType != "upgrade" {
-		command = append(command, "-o", oldVersion)
-	}
+	command = append(command, "-o", oldVersion)
 	cmd := exec.Command("nohup", command...)
 	cmd.Stdout = file
 	cmd.Stderr = file
@@ -418,7 +416,7 @@ func Upgrade(version string) error {
 	}
 
 	if TestType == "upgrade" {
-		url = "https://github.com/glossd/yetis/releases/download/v0.4.3/yetis"
+		url = "https://github.com/glossd/yetis/releases/download/v0.5.1/yetis"
 	}
 
 	err = downloadBinaryTo(url, realPath)
@@ -503,6 +501,25 @@ func validateUpgradeVersion(version string) error {
 		}
 	}
 	return nil
+}
+
+func ListLiveness() {
+	raw, err := fetch.Get[[]byte]("/liveness")
+	if err != nil {
+		fmt.Printf("Failed to list liveness stats: %v\n", err)
+		fmt.Println("Body: ", raw)
+		os.Exit(1)
+	}
+	fmt.Println(prettifyJSON(raw))
+}
+
+func prettifyJSON(raw []byte) string {
+	var prettyJSON bytes.Buffer
+	err := json.Indent(&prettyJSON, raw, "", "  ")
+	if err != nil {
+		return string(raw)
+	}
+	return prettyJSON.String()
 }
 
 func serverClientVersionsWarning() {

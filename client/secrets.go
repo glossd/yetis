@@ -47,11 +47,11 @@ func UpsertSecret(name string, access []string, envs []common.EnvVar) error {
 
 func DescribeSecret(name string) {
 	serverClientVersionsWarning()
-	res, err := fetch.Get[string]("/secrets/"+name, fetch.Config{Client: MustSocketClient()})
+	res, err := fetch.Get[[]byte]("/secrets/"+name, fetch.Config{Client: MustSocketClient()})
 	if err != nil {
 		log.Fatal(err)
 	} else {
-		fmt.Println(res)
+		fmt.Println(prettifyJSON(res))
 	}
 }
 
