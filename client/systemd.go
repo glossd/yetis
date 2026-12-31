@@ -13,14 +13,14 @@ const (
 	systemdUnitPath    = "/etc/systemd/system/" + systemdServiceName + ".service"
 )
 
-func startInBackgroundWithSystemD(conf common.YetisConfig) error {
+func startInBackgroundWithSystemD(conf common.YetisConfig, pathToConfig string) error {
 	if isSystemdAvailable() {
 		return fmt.Errorf("systemd is not available")
 	}
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("must be root to add yetis to systemd")
 	}
-	err := installService(conf.PathToConfig(), conf.LogFilePath())
+	err := installService(pathToConfig, conf.LogFilePath())
 	if err != nil {
 		return fmt.Errorf("could not install yetis as systemd service: %v", err)
 	}
@@ -54,6 +54,7 @@ ExecStart=yetis run -f %s
 StandardOutput=append:%s
 StandardError=inherit
 Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target`, pathToConfig, logFilePath)

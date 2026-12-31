@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/smtp"
 	"os"
+	"path"
 	"reflect"
 	yaml "sigs.k8s.io/yaml/goyaml.v2"
 )
@@ -52,6 +53,10 @@ func (yc YetisConfig) WithDefaults() YetisConfig {
 
 func (yc YetisConfig) IsDBinMemory() bool {
 	return yc.Dbdir == ""
+}
+
+func (yc YetisConfig) LogFilePath() string {
+	return path.Join(yc.Logdir, YetisLogFileName)
 }
 
 type GlobalDeploymentConfig struct {
