@@ -92,6 +92,7 @@ func StartBackground(pathToConfig, oldVersion string, skipQuestions bool) error 
 		fmt.Println("Failed to open log file at", logFilePath, err)
 	}
 	command := []string{"yetis", "run", "-f", pathToConfig}
+	command = append(command, "-o", oldVersion)
 	cmd := exec.Command("nohup", command...)
 	cmd.Stdout = file
 	cmd.Stderr = file
