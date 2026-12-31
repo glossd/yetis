@@ -1,0 +1,2 @@
+# add it in run -f in case you ever need to see the logs
+logdir: .

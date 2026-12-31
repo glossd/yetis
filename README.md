@@ -17,7 +17,7 @@ todo preCmd should print the command which could take forever, should it be exec
 
 ## Installing
 ```shell
-sudo wget -O /usr/local/bin/yetis https://github.com/glossd/yetis/raw/refs/heads/master/build/yetis && chmod +x /usr/local/bin/yetis 
+sudo wget -O /usr/local/bin/yetis https://github.com/glossd/yetis/releases/latest/download/yetis && chmod +x /usr/local/bin/yetis 
 ```
 ## Commands
 ### Start Yetis server
@@ -65,20 +65,22 @@ spec:
 Add flag `-w` to watch the updates
 ![](.github/yetis-list-w.gif)
 
-## Full list of commands
+## List of commands
 ```
 Server Commands:
 	start [-f FILENAME]     start Yetis server
 	shutdown                terminate Yetis server
+	upgrade [-v VERSION]    upgrade Yetis server keeping the deployments running. VERSION defaults to latest.
 	info                    print server status
 Resources Commands:
 	apply -f FILENAME       apply a process configuration from yaml file, creates new or restarts existing ones.
-	list [-w]               print a list the deployments
-	logs [-f] NAME          print the logs of the selected deployment 
+	list [-w]               print the list the deployments
+	logs [-f | -p] NAME     print the logs of the selected deployment, -f follow, -p previous 
 	describe NAME           print a detailed description of the selected deployment
 	delete NAME             delete and terminate the selected deployment
 	restart NAME            restart the selected deployment according to its strategy type 
 	help                    print the list of the commands
+	secret help             list the available commands to manage secrets   
 ```
 
 ## Process configuration
@@ -105,6 +107,8 @@ spec:
       value: mellon
     - name: MY_PORT
       value: $YETIS_PORT # pass the value of the environment variable to another one.
+  envFrom:
+    - secret: db-creds # pass envs from a secret in a file descriptor
   proxy:
     port: 8080 # Tells linux to forward from the specified port to $YETIS_PORT, allowing zero downtime restarts.
 ```
@@ -120,6 +124,41 @@ then direct traffic to the new instance, and only then will terminate the old in
 `Recreate` strategy: Yetis will wait for the termination of the old instance before starting a new one with the same name.
 It's the same as in [Kubernetes](https://medium.com/@muppedaanvesh/rolling-update-recreate-deployment-strategies-in-kubernetes-️-327b59f27202)
 
+## Secrets
+To protect sensitive information, 
+it is recommended to run Yetis as root while specifying `deployment.username` in [Yetis Configuration](#yetis-server-configuration).
+Then only authorised deployments and the root user will be able to access them.
+The process can load the envs into its memory through the file descriptor 3. 
+The envs will be in the json format `{"ENV_1":"value", "ENV_2": "value"}` combined from all the secrets
+[examples](./examples/load-secrets).
+
+### Secrets Configuration
+applied with command `yetis apply -f`
+```yaml
+kind: Secret
+spec:
+  name: db-creds # Must be unique
+  access: # Optional. Will limit secret to certain deployments. Default access to all.
+   - admin-api # deployment name which can access the secret.
+   - business-api
+  env:
+    - name: DB_USERNAME
+      value: admin
+    - name: DB_PASSWORD
+      value: s3cr3t!pass
+```
+### Commands
+```
+Commands to manage secrets:
+	secret create NAME -e USER=admin   repeat -e flag to add multiple envs, repeat -a flag restrict access
+	secret edit NAME                   edit the secrets in the terminal
+	secret delete NAME                 delete the secret by its name
+	secret describe NAME               print the data contained in the selected secret
+	secret list                        print the list of all secrets 
+	secret help                        list the available commands to manage secrets   
+```
+
+
 ## Yetis Server Configuration
 Provide configuration when starting Yetis: `yetis start -f /path/to/config.yml`
 #### Alerting
@@ -127,8 +166,11 @@ You can configure server to send you alerts of your deployment's failure or reco
 For now, yetis only supports mail alerting through SMTP.
 #### Full Yetis Configuration 
 ```yaml
-logdir: /tmp # yetis.log will be stored in there. Defaults to /tmp
-alerting: # Alerts when a managed process fails or recovers.
+deployment:
+  username: appuser # deployment commands (and pre-commands) will be run with the specified user, avoiding root
+logdir: /opt/yetis # yetis.log will be stored in there. Defaults to /opt/yetis, or /tmp for non-root users
+dbdir: /opt/yetis  # yetis.db will be stored in there. Defaults to /opt/yetis, or in-memory for non-root users
+alerting: # Alerts when a managed process fails or recovers
   mail: # add SMPT creds of your smpt server for alerting
     host: smtp.host.com
     port: 587

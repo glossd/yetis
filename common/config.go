@@ -4,137 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"github.com/glossd/fetch"
+	"github.com/glossd/yetis/common/unix"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
 	yaml2 "sigs.k8s.io/yaml"
 	yaml "sigs.k8s.io/yaml/goyaml.v2"
-	"strconv"
 	"strings"
-	"time"
 )
-
-type Kind string
-
-const (
-	Deployment Kind = "Deployment"
-)
-
-type StrategyType string
-
-const (
-	RollingUpdate StrategyType = "RollingUpdate"
-	Recreate      StrategyType = "Recreate"
-)
-
-type Spec interface {
-	Validate() error
-	Kind() Kind
-	WithDefaults() Spec
-}
-
-type DeploymentSpec struct {
-	Name          string
-	Cmd           string
-	PreCmd        string
-	Workdir       string
-	Logdir        string
-	Strategy      DeploymentStrategy
-	LivenessProbe Probe `yaml:"livenessProbe"`
-	Env           []EnvVar
-	Proxy         Proxy
-}
-
-func (ds DeploymentSpec) Validate() error {
-	if ds.Cmd == "" {
-		return fmt.Errorf("invalid spec: cmd is required")
-	}
-	if ds.Name == "" {
-		return fmt.Errorf("invalid spec: name is required")
-	}
-	if ds.Strategy.Type != Recreate && ds.Strategy.Type != RollingUpdate {
-		return fmt.Errorf("invalid strategy type: %s", ds.Strategy.Type)
-	}
-
-	return nil
-}
-
-func (ds DeploymentSpec) Kind() Kind {
-	return Deployment
-}
-
-func (ds DeploymentSpec) WithDefaults() Spec {
-	if ds.LivenessProbe.InitialDelaySeconds == 0 {
-		ds.LivenessProbe.InitialDelaySeconds = 10
-	}
-	if ds.LivenessProbe.PeriodSeconds == 0 {
-		ds.LivenessProbe.PeriodSeconds = 10
-	}
-	if ds.LivenessProbe.FailureThreshold == 0 {
-		ds.LivenessProbe.FailureThreshold = 3
-	}
-	if ds.LivenessProbe.SuccessThreshold == 0 {
-		ds.LivenessProbe.SuccessThreshold = 1
-	}
-	if ds.Strategy.Type == "" {
-		ds.Strategy.Type = Recreate
-	}
-	return ds
-}
-
-func (ds DeploymentSpec) YetisPort() int {
-	port, err := strconv.Atoi(ds.GetEnv("YETIS_PORT"))
-	if err != nil {
-		return 0
-	}
-	return port
-}
-
-func (ds DeploymentSpec) GetEnv(name string) string {
-	for _, envVar := range ds.Env {
-		if envVar.Name == name {
-			return envVar.Value
-		}
-	}
-	return ""
-}
-
-type Probe struct {
-	TcpSocket           TcpSocket `yaml:"tcpSocket"`
-	InitialDelaySeconds float64   `yaml:"initialDelaySeconds"`
-	PeriodSeconds       float64   `yaml:"periodSeconds"`
-	FailureThreshold    int       `yaml:"failureThreshold"`
-	SuccessThreshold    int       `yaml:"successThreshold"`
-}
-
-type TcpSocket struct {
-	Port int
-}
-
-func (p Probe) Port() int {
-	return p.TcpSocket.Port
-}
-
-func (p Probe) InitialDelayDuration() time.Duration {
-	return time.Millisecond * time.Duration(p.InitialDelaySeconds*1000)
-}
-
-func (p Probe) PeriodDuration() time.Duration {
-	return time.Millisecond * time.Duration(p.PeriodSeconds*1000)
-}
-
-type EnvVar struct {
-	Name  string
-	Value string
-}
-type DeploymentStrategy struct {
-	Type StrategyType
-}
-
-type Proxy struct {
-	Port int
-}
 
 func ReadConfigs(path string) ([]Config, error) {
 	f, err := os.Open(path)
@@ -144,6 +22,11 @@ func ReadConfigs(path string) ([]Config, error) {
 	cs, err := unmarshal(f)
 	if err != nil {
 		return nil, err
+	}
+
+	absPath, err := unix.ToAbsPath(path)
+	if err == nil {
+		path = absPath
 	}
 
 	cs = setDefault(filepath.Dir(path), setEnvVars(cs))
@@ -217,6 +100,7 @@ func getCurrentExecDir() string {
 }
 
 type Config struct {
+	Kind Kind
 	Spec Spec
 }
 
@@ -238,6 +122,12 @@ func unmarshal(input io.Reader) ([]Config, error) {
 			return nil, err
 		}
 		switch c.Kind {
+		case Secret:
+			spec, err := unmarshalSpec[SecretSpec](c.Spec)
+			if err != nil {
+				return nil, fmt.Errorf("invalid secret spec: %s", err)
+			}
+			configs = append(configs, Config{Kind: Secret, Spec: spec})
 		case "":
 			fallthrough // backward compatibility
 		case Deployment:
@@ -245,7 +135,7 @@ func unmarshal(input io.Reader) ([]Config, error) {
 			if err != nil {
 				return nil, fmt.Errorf("invalid deployment spec: %s", err)
 			}
-			configs = append(configs, Config{Spec: spec})
+			configs = append(configs, Config{Kind: Deployment, Spec: spec})
 		default:
 			return nil, fmt.Errorf("invalid kind: %s", c.Kind)
 		}

@@ -7,6 +7,7 @@ import (
 )
 
 func TestLivenessFailed(t *testing.T) {
+	resetDeploymentStore(t)
 	config := common.DeploymentSpec{
 		Name:   "liveness",
 		Cmd:    "echo 'Liveness Test'",
@@ -19,33 +20,34 @@ func TestLivenessFailed(t *testing.T) {
 		},
 	}
 
-	_, err := startDeploymentWithEnv(config, false, true)
+	_, err := startDeploymentWithEnv(config, 0, false, true)
 	assert(t, err, nil)
-	defer deleteDeployment(config.Name)
+	defer deleteDeployment(deploymentKey{name: config.Name})
 	isPortOpenMock = BoolPtr(true)
 	defer func() { isPortOpenMock = nil }()
 	assertD(t, Pending, 0)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	time.Sleep(time.Millisecond)
 	assertD(t, Running, 0)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Running, 0)
 	isPortOpenMock = BoolPtr(false)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Running, 0)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Pending, 1)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Pending, 1)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Pending, 2)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Pending, 2)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Failed, 2)
 }
 
 func TestLivenessResurrection(t *testing.T) {
+	resetDeploymentStore(t)
 	config := common.DeploymentSpec{
 		Name:   "liveness",
 		Cmd:    "echo 'Liveness Test'",
@@ -57,32 +59,32 @@ func TestLivenessResurrection(t *testing.T) {
 			SuccessThreshold:    1,
 		},
 	}
-	_, err := startDeploymentWithEnv(config, false, true)
+	_, err := startDeploymentWithEnv(config, 0, false, true)
 	assert(t, err, nil)
-	defer deleteDeployment(config.Name)
+	defer deleteDeployment(deploymentKey{name: config.Name})
 	isPortOpenMock = BoolPtr(true)
 	defer func() { isPortOpenMock = nil }()
 	assertD(t, Pending, 0)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Running, 0)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Running, 0)
 	isPortOpenMock = BoolPtr(false)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Running, 0)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Pending, 1)
 	isPortOpenMock = BoolPtr(true)
-	heartbeat(config.Name, 2)
+	heartbeat(deploymentKey{name: config.Name}, 2)
 	assertD(t, Running, 1)
 }
 
 func assertD(t *testing.T, status ProcessStatus, restarts int) {
 	t.Helper()
-	d, ok := getDeployment("liveness")
+	d, ok := getDeploymentByKeyString("liveness")
 	assert(t, ok, true)
-	assert(t, d.status, status)
-	assert(t, d.restarts, restarts)
+	assert(t, d.Status, status)
+	assert(t, d.Restarts, restarts)
 }
 
 func BoolPtr(b bool) *bool {

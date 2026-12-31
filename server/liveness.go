@@ -2,15 +2,16 @@ package server
 
 import (
 	"context"
+	"errors"
 	"github.com/glossd/yetis/common"
 	"github.com/glossd/yetis/proxy"
+	"github.com/tidwall/buntdb"
 	"log"
 	"time"
 )
 
-// name -> Threshold
-var thresholdMap = common.Map[string, Threshold]{}
-var livenessMap = common.Map[string, chan bool]{}
+var thresholdMap = common.Map[deploymentKey, Threshold]{}
+var livenessMap = common.Map[deploymentKey, chan bool]{}
 
 type Threshold struct {
 	SuccessCount int
@@ -20,19 +21,19 @@ type Threshold struct {
 const defaultRestartLimit = 2
 
 // Non-blocking
-func startLivenessCheck(c common.DeploymentSpec) {
-	runLivenessCheck(c.Name, c.LivenessProbe.InitialDelayDuration(), c.LivenessProbe.PeriodDuration(), defaultRestartLimit, nil)
+func startLivenessCheck(key deploymentKey, c common.DeploymentSpec) {
+	runLivenessCheck(key, c.LivenessProbe.InitialDelayDuration(), c.LivenessProbe.PeriodDuration(), defaultRestartLimit, nil)
 }
 
 // Non-blocking.
-func runLivenessCheck(name string, init, period time.Duration, restartsLimit int, stop chan bool) {
+func runLivenessCheck(key deploymentKey, init, period time.Duration, restartsLimit int, stop chan bool) {
 	if stop == nil {
 		stop = make(chan bool)
 	}
-	livenessMap.Store(name, stop)
+	livenessMap.Store(key, stop)
 	cleanUp := func() {
-		livenessMap.Delete(name)
-		thresholdMap.Delete(name)
+		livenessMap.Delete(key)
+		thresholdMap.Delete(key)
 	}
 	go func() {
 		select {
@@ -43,7 +44,7 @@ func runLivenessCheck(name string, init, period time.Duration, restartsLimit int
 			var ticker = time.NewTicker(period).C
 
 			// check instantly
-			if t := heartbeat(name, restartsLimit); t == dead {
+			if t := heartbeat(key, restartsLimit); t == dead {
 				cleanUp()
 				return
 			}
@@ -53,7 +54,7 @@ func runLivenessCheck(name string, init, period time.Duration, restartsLimit int
 					cleanUp()
 					return
 				case <-ticker:
-					switch heartbeat(name, restartsLimit) {
+					switch heartbeat(key, restartsLimit) {
 					case dead:
 						cleanUp()
 						return
@@ -63,7 +64,7 @@ func runLivenessCheck(name string, init, period time.Duration, restartsLimit int
 							cleanUp()
 							return
 						case <-time.After(time.Duration(restartsLimit/2) * time.Minute):
-							runLivenessCheck(name, init, period, restartsLimit*2, stop)
+							runLivenessCheck(key, init, period, restartsLimit*2, stop)
 							return
 						}
 					}
@@ -75,15 +76,15 @@ func runLivenessCheck(name string, init, period time.Duration, restartsLimit int
 
 // Blocking
 // * it seems timeout happens during TestLivenessRestart on server shutdown.
-func deleteLivenessCheck(name string) bool {
-	v, ok := livenessMap.Load(name)
+func deleteLivenessCheck(key deploymentKey) bool {
+	v, ok := livenessMap.Load(key)
 	if ok {
 		select {
 		case v <- true:
 			close(v)
 			return true
 		case <-time.After(3 * time.Second):
-			log.Printf("delete liveness %s timeout\n", name)
+			log.Printf("delete liveness %s timeout\n", key)
 			return false
 		}
 	}
@@ -93,25 +94,29 @@ func deleteLivenessCheck(name string) bool {
 type heartbeatResult int
 
 const (
-	dead = iota
+	dead = iota // releases the go routine for GC
 	tryAgain
 	alive
 )
 
-func heartbeat(deploymentName string, restartsLimit int) heartbeatResult {
-	dep, ok := getDeployment(deploymentName)
-	if !ok {
-		// release go routine for GC
-		return dead
+func heartbeat(key deploymentKey, restartsLimit int) heartbeatResult {
+	dep, err := getDeployment(key)
+	if err != nil {
+		if errors.Is(err, buntdb.ErrNotFound) {
+			return dead
+		} else {
+			log.Printf("heartbeat error: getDeployment: %v\n", err)
+			return tryAgain
+		}
 	}
-	if dep.status == Terminating {
+	if dep.Status == Terminating {
 		return alive
 	}
 
-	var port = dep.spec.LivenessProbe.Port()
+	var port = dep.Spec.LivenessProbe.Port()
 	// Remove 10 milliseconds for everything to process and wait for the new tick.
-	portOpen := isPortOpen(port, dep.spec.LivenessProbe.PeriodDuration()-10*time.Millisecond)
-	tsh, ok := thresholdMap.Load(dep.spec.Name)
+	portOpen := isPortOpen(port, dep.Spec.LivenessProbe.PeriodDuration()-10*time.Millisecond)
+	tsh, ok := thresholdMap.Load(key)
 	if !ok {
 		tsh = Threshold{}
 	}
@@ -122,49 +127,62 @@ func heartbeat(deploymentName string, restartsLimit int) heartbeatResult {
 		tsh.FailureCount++
 		tsh.SuccessCount = 0
 	}
-	thresholdMap.Store(dep.spec.Name, tsh)
+	thresholdMap.Store(key, tsh)
 
-	if tsh.FailureCount >= dep.spec.LivenessProbe.FailureThreshold {
-		p, ok := getDeployment(dep.spec.Name)
-		oldSpec := p.spec
-		if !ok {
-			log.Printf("Deployment '%s' reached failure threshold, but it doesn't exist\n", oldSpec.Name)
-			return dead
+	if tsh.FailureCount >= dep.Spec.LivenessProbe.FailureThreshold {
+		// isPortOpen would wait LivenessProbe.PeriodDuration (by default 10 sec)
+		// getting the fresh version of the deployment.
+		dep, err = getDeployment(key)
+		if err != nil {
+			if errors.Is(err, buntdb.ErrNotFound) {
+				return dead
+			} else {
+				log.Printf("heartbeat error: getDeployment: %v\n", err)
+				return tryAgain
+			}
 		}
-		if p.restarts >= restartsLimit {
-			updateDeploymentStatus(oldSpec.Name, Failed)
-			thresholdMap.Delete(oldSpec.Name)
-			AlertFail(oldSpec.Name)
+		if dep.Restarts >= restartsLimit {
+			updateDeploymentStatus(dep.key(), Failed)
+			thresholdMap.Delete(dep.key())
+			AlertFail(dep.key())
 			return tryAgain
 		}
-		log.Printf("Restarting '%s' deployment, failureThreshold was reached\n", oldSpec.Name)
-		updateDeploymentStatus(oldSpec.Name, Terminating)
-		ctx, cancelCtx := context.WithTimeout(context.Background(), oldSpec.LivenessProbe.PeriodDuration())
+		log.Printf("Restarting '%s' deployment, failureThreshold was reached\n", dep.Spec.Name)
+		allSecretEnvs, err := getAllSecretEnvs(dep.Spec)
+		if err != nil {
+			// todo sent dead if the secret doesn't exist or the access was removed.
+			log.Printf("Failed to get all secret envs for %s deployment: %s \n", dep.key(), err)
+			return tryAgain
+		}
+
+		updateDeploymentStatus(dep.key(), Terminating)
+		ctx, cancelCtx := context.WithTimeout(context.Background(), dep.Spec.LivenessProbe.PeriodDuration())
 		defer cancelCtx()
-		err := terminateProcess(ctx, p.pid)
+		err = terminateProcess(ctx, dep.Pid)
 		if err != nil {
-			log.Printf("failed to terminate process, deployment=%s, pid=%d\n", oldSpec.Name, p.pid)
+			log.Printf("failed to terminate process, deployment=%s, pid=%d\n", dep.Spec.Name, dep.Pid)
 		} else {
-			log.Printf("terminated '%s' deployment, pid=%d\n", oldSpec.Name, p.pid)
+			log.Printf("terminated '%s' deployment, pid=%d\n", dep.Spec.Name, dep.Pid)
 		}
 
-		updateDeploymentStatus(oldSpec.Name, Pending)
+		updateDeploymentStatus(dep.key(), Pending)
 
-		newSpec, err := setYetisPortEnv(oldSpec)
+		newSpec, err := setYetisPortEnv(dep.Spec)
 		if err != nil {
-			log.Printf("failed to set prot env for %s deployment: %s \n", newSpec.Name, err)
-			return alive
+			log.Printf("failed to set prot env for %s deployment: %s \n", dep.key(), err)
+			return tryAgain
 		}
 
-		_ = updateDeployment(newSpec, 0, "", false)
-		pid, logPath, err := launchProcess(newSpec, false)
+		_ = updateDeployment(dep.key(), newSpec, 0, "", false)
+
+		pid, logPath, err := launchProcess(newSpec, false, allSecretEnvs)
 		if err != nil {
 			log.Printf("Liveness failed to restart deployment '%s': %s\n", newSpec.Name, err)
 		}
-		_ = updateDeployment(newSpec, pid, logPath, true)
-		thresholdMap.Delete(newSpec.Name)
+		_ = updateDeployment(dep.key(), newSpec, pid, logPath, true)
+		thresholdMap.Delete(dep.key())
 		if newSpec.Proxy.Port > 0 {
-			err := proxy.UpdatePortForwarding(newSpec.Proxy.Port, p.spec.LivenessProbe.Port(), newSpec.LivenessProbe.Port())
+			err := proxy.UpdatePortForwarding(newSpec.Proxy.Port, dep.Spec.LivenessProbe.Port(), newSpec.LivenessProbe.Port())
 			if err != nil {
 				log.Printf("Liveness restarted deployment, but failed to restart service: %s", err)
 			} else {
@@ -176,13 +194,13 @@ func heartbeat(deploymentName string, restartsLimit int) heartbeatResult {
 		time.Sleep(newSpec.LivenessProbe.InitialDelayDuration())
 		return alive
 	}
-	if tsh.SuccessCount >= dep.spec.LivenessProbe.SuccessThreshold {
-		updateDeploymentStatus(dep.spec.Name, Running)
-		if dep.status != Running { // if it wasn't already running
+	if tsh.SuccessCount >= dep.Spec.LivenessProbe.SuccessThreshold {
+		updateDeploymentStatus(dep.key(), Running)
+		if dep.Status != Running { // if it wasn't already running
 			// Status could be Pending after Failed. Threshold could be cleaned after Failed.
 			// It will be triggered at the start of the process for example, but AlertRecovery checks if the process failed before.
 			// not specifying the right condition will spam logs with "alert was not triggered"
-			AlertRecovery(dep.spec.Name)
+			AlertRecovery(dep.key())
 		}
 	}
 	return alive
@@ -195,4 +213,33 @@ func isPortOpen(port int, dur time.Duration) bool {
 		return *isPortOpenMock
 	}
 	return common.DialPort(port, dur) == nil
+}
+
+type ListLivenessResponse struct {
+	LivenessRoutines []string
+	ThresholdMap     map[string]Threshold
+	InAlert          []string
+}
+
+func ListLiveness() (ListLivenessResponse, error) {
+	var livenessRoutines []string
+	livenessMap.Range(func(key deploymentKey, value chan bool) bool {
+		livenessRoutines = append(livenessRoutines, key.String())
+		return true
+	})
+	thrMap := make(map[string]Threshold)
+	thresholdMap.Range(func(key deploymentKey, value Threshold) bool {
+		thrMap[key.String()] = value
+		return true
+	})
+	var inAlert []string
+	alertStore.Range(func(key string, value struct{}) bool {
+		inAlert = append(inAlert, key)
+		return true
+	})
+	return ListLivenessResponse{
+		LivenessRoutines: livenessRoutines,
+		ThresholdMap:     thrMap,
+		InAlert:          inAlert,
+	}, nil
 }

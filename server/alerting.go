@@ -8,16 +8,21 @@ import (
 	yaml "sigs.k8s.io/yaml/goyaml.v2"
 )
 
-var alertStore = common.Map[string, bool]{}
+// Why not persist alerting?
+// potentially the server could be shut down during a service failure,
+// and after booting the service could start without failing, making
+// the engineer on duty think it is still down. However, it is better
+// to simply notify of the reboot.
+// name of the deployment is used as a key, since restart can recover the deployment
+var alertStore = common.Map[string, struct{}]{}
 
-func AlertFail(name string) error {
-	d, ok := getDeployment(name)
-	if !ok {
-		err := fmt.Errorf("deployment %s not found", name)
-		log.Printf("AlertFail skipped: deployment %s not found\n", name)
+func AlertFail(key deploymentKey) error {
+	d, err := getDeployment(key)
+	if err != nil {
+		log.Printf("AlertFail skipped: deployment %s not found\n", key)
 		return err
 	}
-	_, loaded := alertStore.LoadOrStore(rootNameForRollingUpdate(name), true)
+	_, loaded := alertStore.LoadOrStore(key.name, struct{}{})
 	if loaded {
 		return fmt.Errorf("alert has already been sent")
 	}
@@ -27,7 +32,7 @@ func AlertFail(name string) error {
 		log.Printf("AlertFail skipped: marshal: %s\n", err)
 		return err
 	}
-	err = serverConfig.Alerting.Send(fmt.Sprintf("Deployment %s Failed", d.spec.Name), info)
+	err = serverConfig.Alerting.Send(fmt.Sprintf("Deployment %s Failed", d.Spec.Name), info)
 	if err != nil {
 		log.Printf("AlertFail skipped: send: %s", err)
 		return err
@@ -35,16 +40,15 @@ func AlertFail(name string) error {
 	return nil
 }
 
-func AlertRecovery(name string) error {
-	_, loaded := alertStore.LoadAndDelete(rootNameForRollingUpdate(name))
+func AlertRecovery(key deploymentKey) error {
+	_, loaded := alertStore.LoadAndDelete(key.name)
 	if !loaded {
-		err := fmt.Errorf("alert not triggered for %s", name)
+		err := fmt.Errorf("alert not triggered for %s", key)
 		log.Printf("AlertRecovery skipped: %s\n", err)
 		return err
 	}
-	d, ok := getDeployment(name)
-	if !ok {
-		err := fmt.Errorf("deployment %s not found", name)
+	d, err := getDeployment(key)
+	if err != nil {
 		log.Printf("AlertRecovery skipped: %s\n", err)
 		return err
 	}
@@ -53,7 +57,7 @@ func AlertRecovery(name string) error {
 		log.Printf("AlertRecovery skipped: marshal: %s\n", err)
 		return err
 	}
-	err = serverConfig.Alerting.Send(fmt.Sprintf("Deployment %s Recovered", d.spec.Name), string(info))
+	err = serverConfig.Alerting.Send(fmt.Sprintf("Deployment %s Recovered", d.Spec.Name), string(info))
 	if err != nil {
 		log.Printf("AlertRecovery skipped: send: %s", err)
 		return err

@@ -5,7 +5,6 @@ import (
 	"github.com/glossd/fetch"
 	"github.com/glossd/yetis/client"
 	"github.com/glossd/yetis/common"
-	"github.com/glossd/yetis/common/unix"
 	"github.com/glossd/yetis/server"
 	"os"
 	"strconv"
@@ -19,8 +18,7 @@ func TestProxyUpdatesWhenDeploymentRestartsOnLivenessFailure(t *testing.T) {
 	skipIfNotIptables(t)
 	go server.Run("")
 	t.Cleanup(server.Stop)
-	// let the server start
-	time.Sleep(5 * time.Millisecond)
+	waitForServerToStart(t)
 
 	errs := client.Apply(pwd(t) + "/specs/main-proxy.yaml")
 	if len(errs) != 0 {
@@ -51,7 +49,7 @@ func TestProxyUpdatesWhenDeploymentRestartsOnLivenessFailure(t *testing.T) {
 	}
 	checkOK()
 
-	err = unix.KillByPort(dep.Spec.YetisPort(), true)
+	err = common.KillByPort(dep.Spec.YetisPort(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +89,7 @@ func TestRestart_RollingUpdate_ZeroDowntime(t *testing.T) {
 	skipIfNotIptables(t)
 	go server.Run("")
 	t.Cleanup(server.Stop)
-	// let the server start
-	time.Sleep(5 * time.Millisecond)
+	waitForServerToStart(t)
 
 	errs := client.Apply(pwd(t) + "/specs/main-rolling-update.yaml")
 	if len(errs) != 0 {
@@ -105,6 +102,9 @@ func TestRestart_RollingUpdate_ZeroDowntime(t *testing.T) {
 	firstDep, err := client.GetDeployment("go")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if firstDep.RollingUpdateRestarts != 0 {
+		t.Error("expected zero rolling update restarts, got", firstDep.RollingUpdateRestarts)
 	}
 
 	var stop atomic.Bool
@@ -134,10 +134,13 @@ func TestRestart_RollingUpdate_ZeroDowntime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checkDeploymentRunning(t, "go-1")
-	secondDep, err := client.GetDeployment("go-1")
+	checkDeploymentRunning(t, "go")
+	secondDep, err := client.GetDeployment("go")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if secondDep.RollingUpdateRestarts != 1 {
+		t.Error("wrong rolling restart count, want=1, got=", firstDep.RollingUpdateRestarts)
 	}
 	if firstDep.Spec.YetisPort() == secondDep.Spec.YetisPort() {
 		t.Fatal("restarted on the same port")
@@ -150,8 +153,7 @@ func TestDeploymentRestartWithNewYetisPort(t *testing.T) {
 	skipIfNotIptables(t)
 	go server.Run("")
 	t.Cleanup(server.Stop)
-	// let the server start
-	time.Sleep(5 * time.Millisecond)
+	waitForServerToStart(t)
 
 	errs := client.Apply(pwd(t) + "/specs/app-port.yaml")
 	if len(errs) != 0 {
@@ -165,7 +167,7 @@ func TestDeploymentRestartWithNewYetisPort(t *testing.T) {
 
 	checkDeploymentRunning(t, "go")
 
-	err = unix.KillByPort(firstDep.Spec.YetisPort(), true)
+	err = common.KillByPort(firstDep.Spec.YetisPort(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +195,7 @@ func TestRestartThroughApply_RollingUpdateStrategy(t *testing.T) {
 
 	go server.Run("")
 	t.Cleanup(server.Stop)
-	time.Sleep(time.Millisecond)
+	waitForServerToStart(t)
 	errs := client.Apply(pwd(t) + "/specs/app-port.yaml")
 	if len(errs) != 0 {
 		t.Fatalf("apply errors: %v", errs)
@@ -209,9 +211,9 @@ func TestRestartThroughApply_RollingUpdateStrategy(t *testing.T) {
 		t.Fatalf("apply errors: %v", errs)
 	}
 
-	checkDeploymentRunning(t, "go-1")
+	checkDeploymentRunning(t, "go")
 
-	secondDep, err := client.GetDeployment("go-1")
+	secondDep, err := client.GetDeployment("go")
 	assert(t, err, nil)
 	if firstDep.Spec.LivenessProbe.Port() == secondDep.Spec.LivenessProbe.Port() {
 		t.Error("ports supposed to be different")
@@ -233,10 +235,13 @@ func pwd(t *testing.T) string {
 }
 
 func checkDeploymentRunning(t *testing.T, name string) {
+	t.Helper()
 	forTimeout(t, 5*time.Second, func() bool {
+		t.Helper()
 		dep, err := client.GetDeployment(name)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("could not get deployment %s: %s", name, err)
+			return false
 		}
 		if dep.Status == server.Running.String() {
 			return false
@@ -246,10 +251,12 @@ func checkDeploymentRunning(t *testing.T, name string) {
 }
 
 func checkDeploymentRestarted(t *testing.T, name string) {
+	t.Helper()
 	forTimeout(t, 5*time.Second, func() bool {
 		dep, err := client.GetDeployment(name)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("could not get deployment %s: %s", name, err)
+			return false
 		}
 		if dep.Restarts > 0 {
 			return false
@@ -260,18 +267,25 @@ func checkDeploymentRestarted(t *testing.T, name string) {
 
 // return false to break the loop.
 func forTimeout(t *testing.T, timeout time.Duration, apply func() bool) {
+	t.Helper()
 	ch := time.After(timeout)
 loop:
 	for {
 		select {
 		case <-ch:
-			t.Helper()
 			t.Fatal("forTimeout timeout")
 		default:
 			if !apply() {
 				break loop
 			}
 		}
+	}
+}
+
+func waitForServerToStart(t *testing.T) {
+	t.Helper()
+	if !common.IsPortOpenRetry(server.YetisServerPort, time.Millisecond, 200) {
+		t.Fatal("yetis server hasn't started")
 	}
 }
 

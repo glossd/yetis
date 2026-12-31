@@ -2,11 +2,17 @@ name: Yetis Test
 
 on:
   push:
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Makefile'
+      - '.github/workflows/tests.yml'
     branches:
       - '*'
 
 jobs:
-  tests_without_iptables:
+  tests_basic:
     runs-on: ubuntu-latest
 
     steps:
@@ -20,9 +26,9 @@ jobs:
           go-version: '1.23'
 
       - name: Run Go tests
-        run: make test_skip_iptables
+        run: go test ./...
 
-  tests_with_iptables:
+  tests_with_root:
     runs-on: ubuntu-latest
 
     steps:
@@ -33,5 +39,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v2
 
+      - name: Run tests requiring root
+        run: make test_root
+
       - name: Run tests requiring iptables
-        run: make test_only_iptables
+        run: make test_iptables

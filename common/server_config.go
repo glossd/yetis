@@ -3,33 +3,59 @@ package common
 import (
 	"fmt"
 	"io"
-	"log"
 	"net/smtp"
 	"os"
-	"path/filepath"
 	"reflect"
 	yaml "sigs.k8s.io/yaml/goyaml.v2"
 )
 
+const YetisDefaultDir = "/opt/yetis"
+const YetisLogFileName = "yetis.log"
+const YetisDbFileName = "yetis.db"
+const YetisSocketFileName = "yetis.sock"
+
 type YetisConfig struct {
-	pathToConfig string
-	Logdir       string
-	Alerting     Alerting
+	Logdir string
+	Dbdir  string
+	// Potentially will allow to set the users its own linux owner. Undocumented intentionally.
+	SecureSocketdir string
+	Deployment      GlobalDeploymentConfig
+	Alerting        Alerting
 }
 
 func (yc YetisConfig) WithDefaults() YetisConfig {
+	if IsRoot() {
+		if yc.Logdir == "" {
+			yc.Logdir = YetisDefaultDir
+		}
+		if yc.Dbdir == "" {
+			yc.Dbdir = YetisDefaultDir
+		}
+		if yc.Dbdir == "in-memory" {
+			yc.Dbdir = ""
+		}
+		if yc.SecureSocketdir == "" {
+			yc.SecureSocketdir = YetisDefaultDir
+		}
+	}
+
+	// for non-root users
+	if yc.SecureSocketdir == "" {
+		yc.SecureSocketdir = "/tmp"
+	}
 	if yc.Logdir == "" {
 		yc.Logdir = "/tmp"
 	}
+
 	return yc
 }
 
-func (yc YetisConfig) PathToConfig() string {
-	return yc.pathToConfig
+func (yc YetisConfig) IsDBinMemory() bool {
+	return yc.Dbdir == ""
 }
 
-func (yc YetisConfig) LogFilePath() string {
-	return filepath.Join(yc.Logdir, "yetis.log")
+type GlobalDeploymentConfig struct {
+	Username string
 }
 
 type Alerting struct {
@@ -79,31 +105,35 @@ func (m Mail) Send(title, description string) error {
 	return smtp.SendMail(address, smtpAuth, m.From, m.To, []byte(msg))
 }
 
-func ReadServerConfig(path string) YetisConfig {
+func ReadServerConfig(path string) (YetisConfig, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		log.Fatalf("Couldn't open server config: %s", err)
+		return YetisConfig{}, fmt.Errorf("couldn't open server config: %s", err)
 	}
-	res := readServerConfig(f).WithDefaults()
-	res.pathToConfig = path
-	return res
+	defer f.Close()
+	conf, err := readServerConfig(f)
+	if err != nil {
+		return YetisConfig{}, err
+	}
+
+	return conf.WithDefaults(), nil
 }
 
-func readServerConfig(f io.Reader) YetisConfig {
+func readServerConfig(f io.Reader) (YetisConfig, error) {
 	str, err := io.ReadAll(f)
 	if err != nil {
-		log.Fatalf("Couldn't read server config: %s", err)
+		return YetisConfig{}, fmt.Errorf("couldn't read server config: %s", err)
 	}
 	var c YetisConfig
 	err = yaml.Unmarshal(str, &c)
 	if err != nil {
-		log.Fatalf("Failed to unmarshal config: %s", err)
+		return YetisConfig{}, fmt.Errorf("failed to unmarshal config: %s", err)
 	}
 	if !reflect.ValueOf(c.Alerting.Mail).IsZero() {
 		err = c.Alerting.Mail.Validate()
 		if err != nil {
-			log.Fatalf("Mail validation failed: %s", err)
+			return YetisConfig{}, fmt.Errorf("mail validation failed: %s", err)
 		}
 	}
-	return c
+	return c, nil
 }
