@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// name -> Threshold
 var thresholdMap = common.Map[deploymentKey, Threshold]{}
 var livenessMap = common.Map[deploymentKey, chan bool]{}
 
@@ -214,4 +213,33 @@ func isPortOpen(port int, dur time.Duration) bool {
 		return *isPortOpenMock
 	}
 	return common.DialPort(port, dur) == nil
+}
+
+type ListLivenessResponse struct {
+	LivenessRoutines []string
+	ThresholdMap     map[string]Threshold
+	InAlert          []string
+}
+
+func ListLiveness() (ListLivenessResponse, error) {
+	var livenessRoutines []string
+	livenessMap.Range(func(key deploymentKey, value chan bool) bool {
+		livenessRoutines = append(livenessRoutines, key.String())
+		return true
+	})
+	thrMap := make(map[string]Threshold)
+	thresholdMap.Range(func(key deploymentKey, value Threshold) bool {
+		thrMap[key.String()] = value
+		return true
+	})
+	var inAlert []string
+	alertStore.Range(func(key string, value struct{}) bool {
+		inAlert = append(inAlert, key)
+		return true
+	})
+	return ListLivenessResponse{
+		LivenessRoutines: livenessRoutines,
+		ThresholdMap:     thrMap,
+		InAlert:          inAlert,
+	}, nil
 }

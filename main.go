@@ -181,6 +181,8 @@ func main() {
 		}
 
 		client.Restart(os.Args[2])
+	case "liveness":
+		client.ListLiveness()
 	case "secrets":
 		fallthrough
 	case "secret":

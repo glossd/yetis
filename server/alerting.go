@@ -14,7 +14,7 @@ import (
 // the engineer on duty think it is still down. However, it is better
 // to simply notify of the reboot.
 // name of the deployment is used as a key, since restart can recover the deployment
-var alertStore = common.Map[string, bool]{}
+var alertStore = common.Map[string, struct{}]{}
 
 func AlertFail(key deploymentKey) error {
 	d, err := getDeployment(key)
@@ -22,7 +22,7 @@ func AlertFail(key deploymentKey) error {
 		log.Printf("AlertFail skipped: deployment %s not found\n", key)
 		return err
 	}
-	_, loaded := alertStore.LoadOrStore(key.name, true)
+	_, loaded := alertStore.LoadOrStore(key.name, struct{}{})
 	if loaded {
 		return fmt.Errorf("alert has already been sent")
 	}
