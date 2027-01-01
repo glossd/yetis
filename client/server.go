@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -60,23 +59,14 @@ func StartBackground(pathToConfig, oldVersion string, skipQuestions bool) error 
 	if err := unix.MkDirIfNotExists(c.Logdir); err != nil {
 		return fmt.Errorf("server log directory %s: %s\n", c.Logdir, err)
 	}
-	logFilePath := filepath.Join(c.Logdir, common.YetisLogFileName)
-	file, err := os.OpenFile(logFilePath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0750)
+
+	err := getDaemonEngine(c).Start(pathToConfig, oldVersion)
 	if err != nil {
-		fmt.Println("Failed to open log file at", logFilePath, err)
-	}
-	command := []string{"yetis", "run", "-f", pathToConfig}
-	command = append(command, "-o", oldVersion)
-	cmd := exec.Command("nohup", command...)
-	cmd.Stdout = file
-	cmd.Stderr = file
-	err = cmd.Start()
-	if err != nil {
-		fmt.Println("Failed to start Yetis:", err)
+		return fmt.Errorf("could not start server in the background: %s\n", err)
 	}
 	time.Sleep(15 * time.Millisecond)
 	if !common.IsPortOpenRetry(server.YetisServerPort, 10*time.Millisecond, 20) {
-		fmt.Println("Yetis hasn't started, check the log at", logFilePath)
+		fmt.Println("Yetis hasn't started, check the log at", c.LogFilePath())
 	}
 	fmt.Println("Yetis started successfully")
 	return nil
@@ -105,7 +95,11 @@ func ShutdownServer(timeout time.Duration) {
 func stopYetis(timeout time.Duration, sig os.Signal, shouldKill bool) error {
 	fmt.Println("Shutting down yetis server...")
 	if !IsServerRunning() {
-		return fmt.Errorf("could not stop Yetis server, server is not running.")
+		return fmt.Errorf("could not stop Yetis server, server is not running")
+	}
+	yetConf, err := fetch.Get[server.ConfigResponse]("/config")
+	if err != nil {
+		return fmt.Errorf("error fetching Yetis server config: %v", err)
 	}
 	pid, err := common.GetPidByPort(server.YetisServerPort)
 	if err != nil {
@@ -122,6 +116,12 @@ func stopYetis(timeout time.Duration, sig os.Signal, shouldKill bool) error {
 		return fmt.Errorf("failed to terminate server (pid %d): %s\n", pid, err)
 	}
 	after := time.After(timeout)
+	defer func() {
+		err := getDaemonEngine(yetConf.YetisConfig).CleanUp()
+		if err != nil {
+			fmt.Printf("Failed to cleanup yetis server: %s\n", err)
+		}
+	}()
 loop:
 	for {
 		select {

@@ -170,6 +170,7 @@ deployment:
   username: appuser # deployment commands (and pre-commands) will be run with the specified user, avoiding root
 logdir: /opt/yetis # yetis.log will be stored in there. Defaults to /opt/yetis, or /tmp for non-root users
 dbdir: /opt/yetis  # yetis.db will be stored in there. Defaults to /opt/yetis, or in-memory for non-root users
+daemon: systemd    # daemon process will be used to monitor yetis, options: systemd, nohup. Defaults to systemd.
 alerting: # Alerts when a managed process fails or recovers
   mail: # add SMPT creds of your smpt server for alerting
     host: smtp.host.com

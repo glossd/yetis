@@ -8,19 +8,22 @@ import (
 	"strings"
 )
 
+// will restart yetis on reboot
+type SystemdDaemon struct {
+	conf common.YetisConfig
+}
+
 const (
 	systemdServiceName = "yetis"
 	systemdUnitPath    = "/etc/systemd/system/" + systemdServiceName + ".service"
 )
 
-func startInBackgroundWithSystemD(conf common.YetisConfig, pathToConfig string) error {
-	if isSystemdAvailable() {
-		return fmt.Errorf("systemd is not available")
+func (sd *SystemdDaemon) Start(pathToConfig, oldVersion string) error {
+	if err := isSystemdAvailable(); err != nil {
+		return err
 	}
-	if os.Geteuid() != 0 {
-		return fmt.Errorf("must be root to add yetis to systemd")
-	}
-	err := installService(pathToConfig, conf.LogFilePath())
+
+	err := installService(pathToConfig, oldVersion, sd.conf.LogFilePath())
 	if err != nil {
 		return fmt.Errorf("could not install yetis as systemd service: %v", err)
 	}
@@ -31,33 +34,43 @@ func startInBackgroundWithSystemD(conf common.YetisConfig, pathToConfig string) 
 	return nil
 }
 
+func (sd *SystemdDaemon) CleanUp() error {
+	return shutdownSystemdService()
+}
+
 // https://superuser.com/a/1183819
-func isSystemdAvailable() bool {
+func isSystemdAvailable() error {
+	if !common.IsRoot() {
+		return fmt.Errorf("must be root to add yetis to systemd")
+	}
 	res, err := common.Command("ps --no-headers -o comm 1").Output()
 	if err != nil {
-		fmt.Println("Warning: systemd is not running:", err)
-		return false
+		return fmt.Errorf("systemd not found: ps is not running: %s", err)
 	}
 
-	return strings.TrimSpace(string(res)) == "systemd"
+	if strings.TrimSpace(string(res)) != "systemd" {
+		return fmt.Errorf("systemd is not available")
+	}
+	return nil
 }
 
 // installService writes the unit file and enables+starts the service.
-func installService(pathToConfig string, logFilePath string) error {
+func installService(pathToConfig, oldVersion, logFilePath string) error {
 	content := fmt.Sprintf(`[Unit]
 Description=Yetis service
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=yetis run -f %s
+ExecStart=yetis run -f %s -o %s
 StandardOutput=append:%s
 StandardError=inherit
 Restart=on-failure
 RestartSec=5
+RestartPreventExitStatus=SIGKILL SIGTERM SIGINT SIGHUP
 
 [Install]
-WantedBy=multi-user.target`, pathToConfig, logFilePath)
+WantedBy=multi-user.target`, pathToConfig, oldVersion, logFilePath)
 	if err := os.WriteFile(systemdUnitPath, []byte(content), 0644); err != nil {
 		return err
 	}
@@ -72,7 +85,7 @@ WantedBy=multi-user.target`, pathToConfig, logFilePath)
 }
 
 func shutdownSystemdService() error {
-	if os.Geteuid() != 0 {
+	if !common.IsRoot() {
 		return fmt.Errorf("shutdown must run as root")
 	}
 	_ = exec.Command("systemctl", "disable", "--now", systemdServiceName).Run()

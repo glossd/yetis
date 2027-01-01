@@ -15,13 +15,22 @@ const YetisLogFileName = "yetis.log"
 const YetisDbFileName = "yetis.db"
 const YetisSocketFileName = "yetis.sock"
 
+type DaemonType string
+
+const (
+	Systemd DaemonType = "systemd"
+	Nohup   DaemonType = "nohup"
+)
+
 type YetisConfig struct {
 	Logdir string
 	Dbdir  string
 	// Potentially will allow to set the users its own linux owner. Undocumented intentionally.
 	SecureSocketdir string
-	Deployment      GlobalDeploymentConfig
-	Alerting        Alerting
+	// systemd,nohup
+	Daemon     DaemonType
+	Deployment GlobalDeploymentConfig
+	Alerting   Alerting
 }
 
 func (yc YetisConfig) WithDefaults() YetisConfig {
