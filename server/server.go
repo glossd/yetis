@@ -123,6 +123,7 @@ func runWithGracefulShutDown(r *http.ServeMux, unixServer *http.Server) {
 		}
 	}()
 
+	signal.Ignore(syscall.SIGHUP)
 	// kill (no param) default send syscall.SIGTERM
 	// kill -2 syscall.SIGINT shuts down only the server
 	// kill -15 syscall.SIGTERM shuts down the server and all the deployments

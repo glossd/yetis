@@ -8,6 +8,10 @@ import (
 	"strings"
 )
 
+// todo oldVersion will start the migration process, if yetis restarts.
+// for now they are idempotent.
+// fixme persist the last migration to prevent repeating migrations.
+
 func runMigrations(oldVersion string) error {
 	if oldVersion == "" {
 		return nil
